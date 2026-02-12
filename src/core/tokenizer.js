@@ -1,0 +1,399 @@
+/**
+ * Tokenizer (Lexer) for medical database search queries.
+ *
+ * Single-pass regex-based scanner that identifies token types in the query
+ * string. Produces a flat token stream with position info for UI highlighting.
+ *
+ * Handles all syntax patterns from the Confluence "Search Term Syntax And Errors" doc:
+ *   - PubMed bracket tags:  cancer[ti], cancer[tiab], "gene therapy"[mesh]
+ *   - Cochrane colon tags:  (cancer):ti,ab,kw
+ *   - ClinicalTrials.gov:  AREA[TitleSearch]cancer, RANGE[01/01/2022, MAX]
+ *   - Europe PMC prefix:   TITLE:"gene therapy", ABSTRACT:cancer
+ *   - Google Scholar ops:   intitle:cancer, author:"Smith", source:"Nature"
+ *   - Boolean operators:    AND, OR, NOT (case-sensitive detection)
+ *   - Proximity operators:  NEAR, NEAR/N, NEXT, "t1 t2"[field:~N]
+ *   - Wildcards:            term*, *term, te*rm, wom?n
+ *   - Phrases:              "exact phrase"
+ *   - History references:   #1, #2, #0
+ *   - Grouping:             ( )
+ *   - Minus prefix:         -term (Google Scholar NOT alternative)
+ *
+ * @module tokenizer
+ */
+
+/** @typedef {import('../types/index.d.ts').Token} Token */
+/** @typedef {import('../types/index.d.ts').TokenType} TokenType */
+
+/**
+ * Known Europe PMC prefix field tags (uppercase).
+ * Used to distinguish FIELD:value from a plain term containing a colon.
+ */
+const EPMC_PREFIX_TAGS = new Set([
+  'TITLE', 'ABSTRACT', 'AUTH', 'AUTH_FIRST', 'AUTHORID', 'JOURNAL',
+  'ISSN', 'DOI', 'EXT_ID', 'PMCID', 'SRC', 'PUB_YEAR', 'FIRST_PDATE',
+  'PUB_TYPE', 'GRANT_ID', 'GRANT_AGENCY', 'KW', 'LANG',
+]);
+
+/**
+ * Google Scholar prefix operators.
+ */
+const SCHOLAR_PREFIX_OPS = new Set(['intitle', 'author', 'source']);
+
+/**
+ * Known ClinicalTrials.gov AREA field names (case-sensitive).
+ */
+const CTGOV_AREA_FIELDS = new Set([
+  'BasicSearch', 'ConditionSearch', 'InterventionSearch', 'OutcomeSearch',
+  'TitleSearch', 'LocationSearch', 'OverallStatus', 'StudyType', 'Phase',
+  'DesignAllocation', 'StartDate', 'CompletionDate', 'LastUpdatePostDate',
+  'ResultsFirstPostDate', 'LeadSponsorName', 'CollaboratorSearch',
+  'AgeRange', 'Sex', 'HealthyVolunteers', 'NCTId',
+]);
+
+/**
+ * Tokenize a search query string into a flat array of tokens.
+ *
+ * @param {string} query - The raw search query string.
+ * @returns {Token[]} Ordered array of tokens with position info.
+ */
+export function tokenize(query) {
+  /** @type {Token[]} */
+  const tokens = [];
+  let pos = 0;
+
+  while (pos < query.length) {
+    // Skip whitespace
+    if (/\s/.test(query[pos])) {
+      pos++;
+      continue;
+    }
+
+    let matched = false;
+
+    // Try each pattern in priority order
+    for (const matcher of MATCHERS) {
+      const result = matcher(query, pos);
+      if (result) {
+        tokens.push(result);
+        pos = result.end;
+        matched = true;
+        break;
+      }
+    }
+
+    // If nothing matched, consume one character as UNKNOWN
+    if (!matched) {
+      tokens.push({ type: 'UNKNOWN', value: query[pos], start: pos, end: pos + 1 });
+      pos++;
+    }
+  }
+
+  return tokens;
+}
+
+// ---------------------------------------------------------------------------
+// Matchers — each returns a Token or null
+// ---------------------------------------------------------------------------
+
+/**
+ * Match a double-quoted phrase, including PubMed proximity syntax.
+ * Handles: "exact phrase", "gene therapy"[mesh], "t1 t2"[tiab:~3]
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchPhrase(q, pos) {
+  if (q[pos] !== '"' && q[pos] !== '\u201C' && q[pos] !== '\u201D') return null;
+
+  const openChar = q[pos];
+  // Find matching close quote (same char, or any double-quote variant)
+  let end = pos + 1;
+  while (end < q.length) {
+    const ch = q[end];
+    if (ch === '"' || ch === '\u201D' || (openChar !== '"' && ch === openChar)) {
+      end++; // include the closing quote
+      break;
+    }
+    end++;
+  }
+
+  // Check if followed by PubMed proximity syntax: [field:~N]
+  const afterPhrase = q.slice(end);
+  const proximityMatch = afterPhrase.match(/^\[([a-zA-Z,]+):~(\d+)\]/);
+  if (proximityMatch) {
+    const fullEnd = end + proximityMatch[0].length;
+    return { type: 'PROXIMITY', value: q.slice(pos, fullEnd), start: pos, end: fullEnd };
+  }
+
+  // Check if followed by a bracket field tag: [ti], [tiab], [mesh], etc.
+  const bracketTagMatch = afterPhrase.match(/^\[([a-zA-Z0-9:]+)\]/);
+  if (bracketTagMatch) {
+    // Return the phrase as PHRASE and let the bracket tag be picked up next pass?
+    // No — we return just the phrase. The bracket tag will be matched next iteration.
+  }
+
+  // Detect curly/smart quotes for Cochrane warning
+  const value = q.slice(pos, end);
+  return { type: 'PHRASE', value, start: pos, end };
+}
+
+/**
+ * Match AREA[FieldName] — ClinicalTrials.gov syntax.
+ * E.g. AREA[TitleSearch]cancer, AREA[StartDate]RANGE[01/01/2022, MAX]
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchAreaTag(q, pos) {
+  const match = q.slice(pos).match(/^AREA\[([A-Za-z]+)\]/);
+  if (!match) return null;
+  return {
+    type: 'AREA_FIELD_TAG',
+    value: match[0],
+    start: pos,
+    end: pos + match[0].length,
+  };
+}
+
+/**
+ * Match RANGE[...] — ClinicalTrials.gov date range syntax.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchRange(q, pos) {
+  const match = q.slice(pos).match(/^RANGE\[[^\]]*\]/);
+  if (!match) return null;
+  return {
+    type: 'RANGE',
+    value: match[0],
+    start: pos,
+    end: pos + match[0].length,
+  };
+}
+
+/**
+ * Match prefix-style field tags:
+ *   - Europe PMC: TITLE:value, ABSTRACT:value, etc.
+ *   - Google Scholar: intitle:value, author:value, source:value
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchPrefixFieldTag(q, pos) {
+  // Europe PMC style: UPPERCASE_TAG:
+  const epmcMatch = q.slice(pos).match(/^([A-Z][A-Z_]+):/);
+  if (epmcMatch && EPMC_PREFIX_TAGS.has(epmcMatch[1])) {
+    return {
+      type: 'PREFIX_FIELD_TAG',
+      value: epmcMatch[0],
+      start: pos,
+      end: pos + epmcMatch[0].length,
+    };
+  }
+
+  // Google Scholar style: intitle:, author:, source:
+  const scholarMatch = q.slice(pos).match(/^(intitle|author|source):/);
+  if (scholarMatch) {
+    return {
+      type: 'PREFIX_FIELD_TAG',
+      value: scholarMatch[0],
+      start: pos,
+      end: pos + scholarMatch[0].length,
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Match bracket-style field tags: [ti], [tiab], [mesh], [MeSH Terms], etc.
+ * PubMed/PMC syntax.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchBracketFieldTag(q, pos) {
+  if (q[pos] !== '[') return null;
+  const match = q.slice(pos).match(/^\[([a-zA-Z0-9: ]+)\]/);
+  if (!match) return null;
+
+  return {
+    type: 'BRACKET_FIELD_TAG',
+    value: match[0],
+    start: pos,
+    end: pos + match[0].length,
+  };
+}
+
+/**
+ * Match Cochrane colon-style field codes: :ti, :ab, :kw, :ti,ab, :ti,ab,kw, :crg
+ * These typically appear after a closing parenthesis or a term.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchColonFieldTag(q, pos) {
+  if (q[pos] !== ':') return null;
+  // Must be preceded by ) or a word character (not start of string with nothing before)
+  if (pos > 0 && q[pos - 1] !== ')' && !/\w/.test(q[pos - 1])) return null;
+
+  const match = q.slice(pos).match(/^:([a-zA-Z]+(?:,[a-zA-Z]+)*)/);
+  if (!match) return null;
+
+  return {
+    type: 'COLON_FIELD_TAG',
+    value: match[0],
+    start: pos,
+    end: pos + match[0].length,
+  };
+}
+
+/**
+ * Match Boolean and proximity operators:
+ *   AND, OR, NOT (case-sensitive check done in validator)
+ *   NEAR, NEAR/N, NEXT
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchOperator(q, pos) {
+  const remaining = q.slice(pos);
+
+  // NEAR/N operator (Cochrane)
+  const nearN = remaining.match(/^NEAR\/(\d+)\b/);
+  if (nearN) {
+    return { type: 'OPERATOR_NEAR', value: nearN[0], start: pos, end: pos + nearN[0].length };
+  }
+
+  // NEAR operator (Cochrane)
+  const near = remaining.match(/^NEAR\b/);
+  if (near) {
+    return { type: 'OPERATOR_NEAR', value: 'NEAR', start: pos, end: pos + 4 };
+  }
+
+  // NEXT operator (Cochrane)
+  const next = remaining.match(/^NEXT\b/);
+  if (next) {
+    return { type: 'OPERATOR_NEXT', value: 'NEXT', start: pos, end: pos + 4 };
+  }
+
+  // Boolean operators — match both uppercase and lowercase for later validation
+  const boolMatch = remaining.match(/^(AND|OR|NOT|and|or|not)\b/);
+  if (boolMatch) {
+    const raw = boolMatch[1];
+    const upper = raw.toUpperCase();
+    /** @type {TokenType} */
+    let type;
+    if (upper === 'AND') type = 'OPERATOR_AND';
+    else if (upper === 'OR') type = 'OPERATOR_OR';
+    else type = 'OPERATOR_NOT';
+    return { type, value: raw, start: pos, end: pos + raw.length };
+  }
+
+  return null;
+}
+
+/**
+ * Match parentheses.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchParen(q, pos) {
+  if (q[pos] === '(') return { type: 'PAREN_OPEN', value: '(', start: pos, end: pos + 1 };
+  if (q[pos] === ')') return { type: 'PAREN_CLOSE', value: ')', start: pos, end: pos + 1 };
+  return null;
+}
+
+/**
+ * Match search history references: #1, #2, #0 (clipboard), etc.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchHistoryRef(q, pos) {
+  if (q[pos] !== '#') return null;
+  const match = q.slice(pos).match(/^#(\d+)/);
+  if (!match) return null;
+  return { type: 'HISTORY_REF', value: match[0], start: pos, end: pos + match[0].length };
+}
+
+/**
+ * Match minus prefix for Google Scholar exclusion: -term
+ * Only matches if preceded by whitespace or start-of-string and followed by a word char.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchMinusPrefix(q, pos) {
+  if (q[pos] !== '-') return null;
+  // Must be at start or preceded by space/open-paren
+  if (pos > 0 && !/[\s(]/.test(q[pos - 1])) return null;
+  // Must be followed by a word character or quote
+  if (pos + 1 >= q.length || !/[\w"]/.test(q[pos + 1])) return null;
+  return { type: 'MINUS_PREFIX', value: '-', start: pos, end: pos + 1 };
+}
+
+/**
+ * Match a search term (word), detecting wildcards within it.
+ * Handles: term, term*, *term, te*rm, wom?n
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchTerm(q, pos) {
+  // A term is a sequence of word chars, *, ?, and hyphens (but not starting with space)
+  const match = q.slice(pos).match(/^[a-zA-Z0-9*?][\w*?-]*/);
+  if (!match) return null;
+
+  const value = match[0];
+  const end = pos + value.length;
+
+  // Classify wildcard type
+  if (value.startsWith('*') && value.length > 1 && !value.endsWith('*')) {
+    return { type: 'WILDCARD_LEFT', value, start: pos, end };
+  }
+  if (value.endsWith('*') && !value.startsWith('*') && !value.slice(1, -1).includes('*')) {
+    return { type: 'WILDCARD_RIGHT', value, start: pos, end };
+  }
+  if (value.includes('?') && /^[a-zA-Z]/.test(value)) {
+    return { type: 'WILDCARD_SINGLE', value, start: pos, end };
+  }
+  if (/^[a-zA-Z]/.test(value) && value.slice(1, -1).includes('*') && !value.endsWith('*')) {
+    return { type: 'WILDCARD_INTERNAL', value, start: pos, end };
+  }
+
+  return { type: 'TERM', value, start: pos, end };
+}
+
+/**
+ * Ordered list of matcher functions. Priority matters — more specific patterns
+ * must be tried before general ones.
+ */
+const MATCHERS = [
+  matchPhrase,         // "..." phrases (must be before term to capture quoted strings)
+  matchAreaTag,        // AREA[Field] (must be before term to not consume "AREA" as term)
+  matchRange,          // RANGE[...] (must be before bracket tag)
+  matchPrefixFieldTag, // FIELD: or intitle: (must be before term)
+  matchOperator,       // AND, OR, NOT, NEAR, NEAR/N, NEXT (must be before term)
+  matchHistoryRef,     // #1, #2
+  matchMinusPrefix,    // -term
+  matchParen,          // ( )
+  matchBracketFieldTag, // [tag] (after paren so we don't confuse [ with ()
+  matchColonFieldTag,  // :ti, :ab (after other matchers)
+  matchTerm,           // Plain terms and wildcards (catch-all for word-like things)
+];
+
+export default tokenize;

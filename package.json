@@ -1,0 +1,24 @@
+{
+  "name": "search-syntax-validator",
+  "version": "0.1.0",
+  "description": "Cross-database medical search query syntax validator for PubMed, PMC, Cochrane, ClinicalTrials.gov, Google Scholar, and Europe PMC",
+  "main": "src/index.js",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./tokenizer": "./src/core/tokenizer.js",
+    "./parser": "./src/core/parser.js",
+    "./validator": "./src/core/validator.js",
+    "./dialects": "./src/dialects/index.js"
+  },
+  "scripts": {
+    "test": "node --experimental-vm-modules node_modules/.bin/vitest run",
+    "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest"
+  },
+  "keywords": ["pubmed", "embase", "cochrane", "search-syntax", "medical", "validation"],
+  "author": "CiteMed",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "vitest": "^3.0.0"
+  }
+}
