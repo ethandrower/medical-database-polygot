@@ -20,6 +20,7 @@
  *               | Phrase FieldTag?
  *               | Term FieldTag?
  *               | HistoryRef
+ *               | CochraneMesh
  *               | ProximityExpr
  *               | PrefixFieldTag Term
  *               | AreaFieldTag Term
@@ -191,6 +192,7 @@ function checkOperatorPlacement(tokens, errors) {
     // AREA[StartDate]RANGE[a, b]), so it is an operand: "x AND <range>"
     // is complete.
     'RANGE',
+    'COCHRANE_MESH',
   ]);
 
   // Filter out field tags for adjacency checking (they attach to a preceding term)
@@ -380,7 +382,7 @@ function parseAndExpr(state) {
         'TERM', 'PHRASE', 'WILDCARD_RIGHT', 'WILDCARD_LEFT',
         'WILDCARD_INTERNAL', 'WILDCARD_SINGLE', 'PAREN_OPEN',
         'HISTORY_REF', 'PROXIMITY', 'PREFIX_FIELD_TAG', 'AREA_FIELD_TAG',
-        'MINUS_PREFIX', 'OPERATOR_NOT',
+        'MINUS_PREFIX', 'OPERATOR_NOT', 'COCHRANE_MESH',
       ]);
       if (startTypes.has(next.type)) {
         const right = parseNotExpr(state);
@@ -451,6 +453,7 @@ function parseNearExpr(state) {
  *         | Phrase BracketFieldTag?
  *         | Proximity
  *         | HistoryRef
+ *         | CochraneMesh
  *         | PrefixFieldTag Primary
  *         | AreaFieldTag Primary
  *         | MinusPrefix Primary
@@ -513,6 +516,12 @@ function parsePrimary(state) {
     }
 
     return node;
+  }
+
+  // Cochrane MeSH: [mh Term] is a complete operand on its own
+  if (token.type === 'COCHRANE_MESH') {
+    const mesh = advance(state);
+    return { type: /** @type {const} */ ('SearchTerm'), value: mesh.value, tokens: [mesh] };
   }
 
   // History reference

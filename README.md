@@ -13,6 +13,7 @@ Different medical databases use incompatible query syntax:
 | Feature | PubMed | Cochrane | ClinicalTrials.gov | Google Scholar |
 |---------|--------|----------|--------------------|----------------|
 | Field tags | `[ti]` | `:ti` | `AREA[Title]` | `intitle:` |
+| MeSH | `"Stents"[mh]` | `[mh Stents]`, `[mh ^"Drug-Eluting Stents"]` | None | None |
 | Truncation | `cancer*` | `cancer*` | Not supported | Not supported |
 | Wildcards | Right only | All types | None | None |
 | `NOT` operator | Supported | Supported | Supported | **Not supported** |
@@ -100,7 +101,7 @@ const phase2Violations = validatePhase2(tokens, ast, [dialect]);
 |----|----------|----------------|------------|------------|
 | `pubmed` | PubMed | `[ti]`, `[mesh]` | Right (`term*`) | MeSH supported |
 | `pmc` | PubMed Central | `[ti]` | Right (4+ char min) | Full-text search |
-| `cochrane` | Cochrane Library | `:ti`, `:ab` | All types | No smart quotes |
+| `cochrane` | Cochrane Library | `:ti`, `:ab`, `[mh Term]` | All types | No smart quotes |
 | `clinicaltrials` | ClinicalTrials.gov | `AREA[Title]` | None | No truncation |
 | `google-scholar` | Google Scholar | `intitle:` | None | 256 char max, no `NOT` |
 | `europe-pmc` | Europe PMC | `TITLE:` | Right | No history refs |

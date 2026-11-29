@@ -11,6 +11,8 @@
  *   - Left truncation, internal wildcards, single-char wildcards all supported
  *   - NEAR/NEAR/N and NEXT proximity operators (not PubMed style)
  *   - Colon-style field codes: :ti, :ab, :kw, :ti,ab, :ti,ab,kw
+ *   - MeSH in square brackets: [mh Stents], [mh ^"Drug-Eluting Stents"], [mh Stents/AE]
+ *     (PubMed's "Stents"[mh] is not recognised)
  *   - Must use straight quotes (curly/smart quotes break queries)
  *   - Cannot use wildcards inside quoted phrases (use NEXT instead)
  *
@@ -60,6 +62,9 @@ export const cochrane = {
 
   // --- MeSH ---
   supportsMesh: true, // Cochrane maps to MeSH via its own system
+  // Search Manager MeSH syntax: [mh Stents], [mh ^"Drug-Eluting Stents"], [mh Stents/AE]
+  // https://www.cochranelibrary.com/search-manager-help
+  supportsCochraneMeshSyntax: true,
 
   // --- Limits ---
   maxQueryLength: 0,

@@ -31,9 +31,11 @@
 import { baseline } from './baseline.js';
 import { fieldTags } from './field-tags.js';
 import { fullText } from './full-text.js';
+import { cochraneMesh } from './cochrane-mesh.js';
 
 export const cases = [
   ...baseline,
   ...fieldTags,
   ...fullText,
+  ...cochraneMesh,
 ];
