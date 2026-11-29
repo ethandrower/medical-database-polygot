@@ -29,7 +29,9 @@
  */
 
 import { baseline } from './baseline.js';
+import { truncationProximity } from './truncation-proximity.js';
 
 export const cases = [
   ...baseline,
+  ...truncationProximity,
 ];

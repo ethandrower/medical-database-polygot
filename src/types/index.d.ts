@@ -29,7 +29,7 @@ export type TokenType =
   | 'WILDCARD_LEFT'        // *term
   | 'WILDCARD_INTERNAL'    // te*rm
   | 'WILDCARD_SINGLE'      // wom?n
-  | 'PROXIMITY'            // PubMed "terms"[field:~N]
+  | 'PROXIMITY'            // PubMed "terms"[field:~N], Europe PMC "terms"~N
   | 'HISTORY_REF'          // #1, #2, etc.
   | 'MINUS_PREFIX'         // Google Scholar -term
   | 'RANGE'                // ClinicalTrials.gov RANGE[...]
@@ -43,6 +43,20 @@ export interface Token {
   start: number;
   /** End position (exclusive) in the original query string. */
   end: number;
+  /** Parsed details, present on PROXIMITY tokens only. */
+  proximity?: ProximityInfo;
+}
+
+/** Details of a proximity token. */
+export interface ProximityInfo {
+  /** 'field' = PubMed/PMC "t1 t2"[field:~N]; 'tilde' = Europe PMC "t1 t2"~N. */
+  style: 'field' | 'tilde';
+  /** The quoted phrase, quotes included. */
+  phrase: string;
+  /** Field names as written (field style only). */
+  fields: string[];
+  /** The N in ~N. */
+  distance: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,12 +176,17 @@ export interface DialectConfig {
    * 'left-to-right' = PubMed/PMC/Europe PMC style
    * 'standard' = NOT > AND > OR (Cochrane, CT.gov)
    * 'undocumented' = Google Scholar
+   * 'lucene' = Europe PMC (unparenthesised AND/OR is unpredictable)
    */
-  operatorPrecedence: 'left-to-right' | 'standard' | 'undocumented';
+  operatorPrecedence: 'left-to-right' | 'standard' | 'undocumented' | 'lucene';
 
   // --- Truncation & Wildcards ---
   /** Whether right truncation (term*) is supported. */
   supportsRightTruncation: boolean;
+  /** Whether * is accepted but undocumented/unreliable (warning, not error). */
+  rightTruncationUndocumented?: boolean;
+  /** Maximum number of * in one word (0/undefined = no limit). */
+  maxWildcardsPerWord?: number;
   /** Minimum characters before * for right truncation. 0 = no minimum. */
   minTruncationLength: number;
   /** Whether left truncation (*term) is supported. */
@@ -182,6 +201,13 @@ export interface DialectConfig {
   // --- Proximity Searching ---
   /** Whether PubMed-style proximity is supported: "t1 t2"[field:~N]. */
   supportsPubmedProximity: boolean;
+  /**
+   * Fields that accept "t1 t2"[field:~N], lowercase (short and long forms).
+   * Undefined = no field restriction is checked.
+   */
+  proximityFields?: string[];
+  /** Whether Europe PMC-style proximity is supported: "t1 t2"~N. */
+  supportsTildeProximity?: boolean;
   /** Whether Cochrane NEAR/NEAR/N operators are supported. */
   supportsNearOperator: boolean;
   /** Whether Cochrane NEXT operator is supported. */

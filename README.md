@@ -13,8 +13,8 @@ Different medical databases use incompatible query syntax:
 | Feature | PubMed | Cochrane | ClinicalTrials.gov | Google Scholar |
 |---------|--------|----------|--------------------|----------------|
 | Field tags | `[ti]` | `:ti` | `AREA[Title]` | `intitle:` |
-| Truncation | `cancer*` | `cancer*` | Not supported | Not supported |
-| Wildcards | Right only | All types | None | None |
+| Truncation | `canc*` (4+ chars) | `can*` (3+ chars) | Accepted, undocumented | Not supported |
+| Wildcards | Right only, also in phrases | All types, one `*` per word | None (`?` matches nothing) | None |
 | `NOT` operator | Supported | Supported | Supported | **Not supported** |
 | Query length | Unlimited | Unlimited | Unlimited | **256 chars max** |
 | Operator precedence | Left-to-right | NOT > AND > OR | NOT > AND > OR | Undocumented |

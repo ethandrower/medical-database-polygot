@@ -6,7 +6,8 @@
  * Source of truth: Confluence "Search Term Syntax And Errors" doc.
  *
  * Key limitations:
- *   - No truncation/wildcards at all
+ *   - * is accepted but undocumented and unreliable (stent* = stent;
+ *     sten* = 106 studies), ? matches nothing
  *   - No proximity searching
  *   - No search history references
  *   - Unique AREA[FieldName] field tag syntax
@@ -27,11 +28,14 @@ export const clinicaltrials = {
   operatorPrecedence: 'standard', // NOT > AND > OR
 
   // --- Truncation ---
-  supportsRightTruncation: false,     // No truncation at all
+  // Live: stent* = 6,889 (same as stent), sten* = 106. * is accepted but
+  // undocumented, so it is a warning (TRUNCATION_UNDOCUMENTED), not an error.
+  supportsRightTruncation: true,
+  rightTruncationUndocumented: true,
   minTruncationLength: 0,
   supportsLeftTruncation: false,
   supportsInternalWildcard: false,
-  supportsSingleCharWildcard: false,
+  supportsSingleCharWildcard: false, // Live: wom?n = 0 hits
   supportsTruncationInPhrases: false,
 
   // --- Proximity ---
@@ -75,10 +79,17 @@ export const clinicaltrials = {
       severity: 'warning',
       suggestion: 'Use AND, OR, NOT in uppercase',
     },
-    TRUNCATION_NOT_SUPPORTED: {
-      id: 'TRUNCATION_NOT_SUPPORTED',
-      message: 'ClinicalTrials.gov does not support truncation/wildcards — use complete terms',
+    TRUNCATION_UNDOCUMENTED: {
+      id: 'TRUNCATION_UNDOCUMENTED',
+      message: 'ClinicalTrials.gov truncation (*) is undocumented and may not expand as expected — results can match the stem only or nothing',
+      severity: 'warning',
+      suggestion: 'Use complete terms joined with OR',
+    },
+    SINGLE_CHAR_WILDCARD_NOT_SUPPORTED: {
+      id: 'SINGLE_CHAR_WILDCARD_NOT_SUPPORTED',
+      message: 'ClinicalTrials.gov does not support the ? wildcard — the search returns no results',
       severity: 'error',
+      suggestion: 'OR together the variants, e.g. (woman OR women)',
     },
     HISTORY_REF_NOT_SUPPORTED: {
       id: 'HISTORY_REF_NOT_SUPPORTED',
