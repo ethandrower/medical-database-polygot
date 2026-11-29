@@ -88,6 +88,8 @@ function checkDialect(tokens, query, dialect) {
     checkAreaFieldTag(token, dialect, violations);
     checkAreaTagAllowed(token, dialect, violations);
     checkPrefixFieldTag(token, dialect, violations);
+    checkFlagValue(token, tokens, i, dialect, violations);
+    checkLuceneRange(token, dialect, violations);
     checkMeshTag(token, dialect, violations);
 
     // --- Proximity checks ---
@@ -350,6 +352,7 @@ const UNKNOWN_TAG_CONSEQUENCE = {
   'all-fields': 'the database ignores unknown tags and searches the term in All Fields, so the search silently loses its focus',
   rejected: 'the database rejects the whole query',
   unverified: 'it is not in the documented list of field labels; check it in the database before running the search',
+  'zero-results': 'the database silently returns no results for an unknown field',
 };
 
 /** Normalise a tag for comparison: lowercase, single spaces, trimmed. */
@@ -379,7 +382,7 @@ function nearestTag(tag, allowed) {
   let best = null;
   let bestDist = maxDist + 1;
   for (const candidate of allowed) {
-    const d = editDistance(tag, candidate.toLowerCase());
+    const d = editDistance(tag.toLowerCase(), candidate.toLowerCase());
     if (d < bestDist) {
       best = candidate;
       bestDist = d;
@@ -422,6 +425,18 @@ function checkBracketTagAllowed(token, dialect, violations) {
     const suggestion = hint ? `Use ${hint}` : near ? `Did you mean [${near}]?` : undefined;
     violations.push(unknownTagViolation(token, dialect, token.value, suggestion));
     return;
+  }
+
+  const scopeNote = dialect.tagScopeNotes?.[base];
+  if (scopeNote) {
+    violations.push({
+      rule: 'TAG_SCOPE_DIFFERS',
+      message: scopeNote,
+      severity: 'warning',
+      databases: [],
+      start: token.start,
+      end: token.end,
+    });
   }
 
   if (modifier !== null) {
@@ -490,13 +505,21 @@ function checkPrefixFieldTag(token, dialect, violations) {
   // Check if this specific prefix tag is in the dialect's allowed list.
   // A dialect using 'prefix' style doesn't mean it recognizes ALL prefix tags —
   // Europe PMC uses TITLE: but doesn't recognize intitle:, and vice versa.
+  // Matching is case-insensitive (Europe PMC, live: body:stent == BODY:stent).
   const tagName = token.value.replace(/:$/, '');
   const isKnown = dialect.allowedPrefixTags.some(
     allowed => allowed.toLowerCase() === tagName.toLowerCase()
   );
   if (isKnown) return;
 
-  const isScholar = ['intitle', 'author', 'source'].includes(tagName.toLowerCase());
+  const isScholar = SCHOLAR_OPERATORS.includes(tagName);
+
+  // Europe PMC itself: an unknown NAME: silently returns no results.
+  if (!isScholar && dialect.unknownTagBehaviour === 'zero-results') {
+    const near = nearestTag(tagName.toUpperCase(), dialect.allowedPrefixTags);
+    violations.push(unknownTagViolation(token, dialect, token.value, near ? `Did you mean ${near}:?` : undefined));
+    return;
+  }
 
   if (isScholar) {
     violations.push({
@@ -508,6 +531,7 @@ function checkPrefixFieldTag(token, dialect, violations) {
       end: token.end,
     });
   } else {
+    const section = EPMC_FULL_TEXT_EQUIVALENTS[tagName.toUpperCase()];
     violations.push({
       rule: 'EPMC_PREFIX_NOT_SUPPORTED',
       message: `Europe PMC field syntax ${token.value} is not recognized`,
@@ -515,8 +539,74 @@ function checkPrefixFieldTag(token, dialect, violations) {
       databases: [],
       start: token.start,
       end: token.end,
+      ...(section ? { suggestion: `This is a Europe PMC full-text section field. ${section}` } : {}),
     });
   }
+}
+
+const SCHOLAR_OPERATORS = ['intitle', 'allintitle', 'intext', 'allintext', 'author', 'source'];
+
+/** Where to search the same article section outside Europe PMC. */
+const EPMC_FULL_TEXT_EQUIVALENTS = {
+  BODY: 'In PMC use [body]; in Google Scholar use intext:. PubMed has no full text.',
+  METHODS: 'In PMC use [meth]. PubMed has no full text.',
+  FIG: 'In PMC use [capt] (figure and table captions). PubMed has no full text.',
+  TABLE: 'In PMC use [capt] (figure and table captions). PubMed has no full text.',
+  REF: 'In PMC use [refr]. PubMed has no full text.',
+  ACK_FUND: 'In PMC use [ack]. PubMed has no full text.',
+  DATA_AVAILABILITY: 'In PMC use [das]. PubMed has no full text.',
+  COMP_INT: 'In PubMed and PMC use [cois].',
+  INTRO: 'PMC has no introduction-only field; use [body]. PubMed has no full text.',
+  RESULTS: 'PMC has no results-only field; use [body]. PubMed has no full text.',
+  DISCUSS: 'PMC has no discussion-only field; use [body]. PubMed has no full text.',
+  CONCL: 'PMC has no conclusion-only field; use [body]. PubMed has no full text.',
+  CASE: 'PMC has no case-report field; use [body]. PubMed has no full text.',
+  SUPPL: 'PMC has no supplementary-material field. PubMed has no full text.',
+};
+
+/**
+ * Rule: INVALID_FLAG_VALUE
+ * Europe PMC yes/no fields (HAS_FT, OPEN_ACCESS, IN_EPMC, ...) take only Y
+ * or N. Live: HAS_FT:yes and OPEN_ACCESS:true silently return 0 results.
+ */
+function checkFlagValue(token, tokens, index, dialect, violations) {
+  if (token.type !== 'PREFIX_FIELD_TAG') return;
+  if (dialect.unknownTagBehaviour !== 'zero-results') return;
+  const name = token.value.replace(/:$/, '').toUpperCase();
+  if (!/^(HAS_|IN_)|^OPEN_ACCESS$/.test(name)) return;
+  const next = tokens[index + 1];
+  if (!next || next.start !== token.end) return;
+  if (/^[YN]$/i.test(next.value)) return;
+  violations.push({
+    rule: 'INVALID_FLAG_VALUE',
+    message: `${token.value} takes Y or N; "${next.value}" matches nothing, so the search returns no results`,
+    severity: 'error',
+    databases: [],
+    start: token.start,
+    end: next.end,
+    suggestion: `Use ${token.value}Y`,
+  });
+}
+
+/**
+ * Rule: RANGE_NOT_SUPPORTED
+ * [from TO to] ranges are Europe PMC (Lucene) syntax.
+ */
+function checkLuceneRange(token, dialect, violations) {
+  if (token.type !== 'RANGE' || !token.value.startsWith('[')) return;
+  if (dialect.supportsLuceneRanges) return;
+  let suggestion;
+  if (dialect.fieldTagStyle.includes('bracket')) suggestion = 'Use 2020:2024[dp] for a publication date range';
+  if (dialect.fieldTagStyle.includes('area')) suggestion = 'Use AREA[StartDate]RANGE[2020-01-01, 2024-12-31]';
+  violations.push({
+    rule: 'RANGE_NOT_SUPPORTED',
+    message: `Range syntax ${token.value} is Europe PMC syntax and is not recognized`,
+    severity: 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+    ...(suggestion ? { suggestion } : {}),
+  });
 }
 
 /**

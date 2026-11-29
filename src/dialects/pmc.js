@@ -46,6 +46,12 @@ export const pmc = {
   noexpTags: PMC_NOEXP_TAGS,
   tagHints: PMC_TAG_HINTS,
   unknownTagBehaviour: 'all-fields',
+  // Same tag, different scope from PubMed (live: stent[tw] in PMC is
+  // translated as "stent"[Body - All Words]).
+  tagScopeNotes: {
+    tw: 'In PMC, [tw] searches Body - All Words (the full article text), not the title/abstract text words it means in PubMed. Use [body] to say so, or [tiab] for title and abstract',
+    'text word': 'In PMC, [text word] searches Body - All Words (the full article text), not the title/abstract text words it means in PubMed. Use [body] to say so, or [tiab] for title and abstract',
+  },
   allowedColonTags: [],
   allowedAreaTags: [],
   allowedPrefixTags: [],

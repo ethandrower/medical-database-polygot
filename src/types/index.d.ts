@@ -32,7 +32,7 @@ export type TokenType =
   | 'PROXIMITY'            // PubMed "terms"[field:~N]
   | 'HISTORY_REF'          // #1, #2, etc.
   | 'MINUS_PREFIX'         // Google Scholar -term
-  | 'RANGE'                // ClinicalTrials.gov RANGE[...]
+  | 'RANGE'                // ClinicalTrials.gov RANGE[...] or Europe PMC [a TO b]
   | 'UNKNOWN';
 
 /** A single token produced by the tokenizer. */
@@ -211,7 +211,11 @@ export interface DialectConfig {
    * What the real database does with an unknown field tag. Drives the
    * UNKNOWN_FIELD_TAG message and severity ('unverified' = warning).
    */
-  unknownTagBehaviour?: 'all-fields' | 'rejected' | 'unverified';
+  unknownTagBehaviour?: 'all-fields' | 'rejected' | 'unverified' | 'zero-results';
+  /** Warnings for tags that exist but search a different scope than elsewhere (TAG_SCOPE_DIFFERS). */
+  tagScopeNotes?: Record<string, string>;
+  /** Whether Lucene [from TO to] ranges are valid (Europe PMC). */
+  supportsLuceneRanges?: boolean;
   /** Allowed colon-style field codes for this database. Lowercase; combinable with commas. */
   allowedColonTags: string[];
   /** Allowed AREA[] field names for ClinicalTrials.gov. Case-sensitive, as the API is. */
@@ -239,3 +243,16 @@ export interface DialectConfig {
   /** Database-specific rules keyed by rule ID. */
   rules: Record<string, DialectRule>;
 }
+
+/** A full-text or article-section search field (see getFullTextFields). */
+export interface FullTextField {
+  syntax: string;
+  label: string;
+  description: string;
+  kind: 'body' | 'section' | 'filter';
+  verified: boolean;
+}
+
+export declare const FULL_TEXT_FIELDS: Record<string, FullTextField[]>;
+export declare const NO_FULL_TEXT: Record<string, string>;
+export declare function getFullTextFields(dialectId: string): { supported: boolean; fields: FullTextField[]; note?: string };
