@@ -199,10 +199,14 @@ describe('Cochrane MeSH per-dialect verdicts', () => {
     expect(mesh.map((v) => [v.start, v.end])).toEqual([[0, 11], [15, 42]]);
     for (const v of mesh) {
       expect(v.severity).toBe('error');
-      expect(v.databases.sort()).toEqual([...NON_COCHRANE].sort());
+      // The embase alias reports the concrete platform it resolved to
+      // (feat/ovid-embase-dialects), e.g. embase-com.
+      const resolved = NON_COCHRANE.map((d) => r.detectedPlatforms?.[d] ?? d);
+      expect(v.databases.sort()).toEqual(resolved.sort());
       expect(v.message).toMatch(/Cochrane Library MeSH syntax/);
     }
-    for (const db of NON_COCHRANE) {
+    for (const alias of NON_COCHRANE) {
+      const db = r.detectedPlatforms?.[alias] ?? alias;
       expect(rulesFor(r, db)).toEqual(['COCHRANE_MESH_NOT_SUPPORTED', 'COCHRANE_MESH_NOT_SUPPORTED']);
     }
   });
@@ -258,7 +262,8 @@ describe('PubMed-style MeSH in Cochrane keeps erroring, with a Cochrane suggesti
     const r = validate('"Stents"[mh]', ALL_DBS);
     expect(rulesFor(r, 'pubmed')).toEqual([]);
     expect(rulesFor(r, 'pmc')).toEqual([]);
-    for (const db of ['cochrane', 'europe-pmc', 'google-scholar', 'clinicaltrials', 'embase']) {
+    for (const alias of ['cochrane', 'europe-pmc', 'google-scholar', 'clinicaltrials', 'embase']) {
+      const db = r.detectedPlatforms?.[alias] ?? alias;
       expect(rulesFor(r, db), db).toContain('BRACKET_FIELD_TAG_NOT_SUPPORTED');
     }
   });
