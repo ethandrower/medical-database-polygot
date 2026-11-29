@@ -37,7 +37,10 @@ export function validatePhase2(tokens, query, dialects) {
   for (const dialect of dialects) {
     const dbViolations = checkDialect(tokens, query, dialect);
     for (const v of dbViolations) {
-      const key = `${v.rule}::${v.start}::${v.end}`;
+      // Severity and message are part of the key: when two databases react
+      // differently to the same token (e.g. PMC warns where Europe PMC
+      // errors), each gets its own card with the right databases on it.
+      const key = `${v.rule}::${v.start}::${v.end}::${v.severity}::${v.message}`;
       const existing = violationMap.get(key);
       if (existing) {
         // Merge: add this database to the existing violation
@@ -81,6 +84,8 @@ function checkDialect(tokens, query, dialect) {
     checkSingleCharWildcard(token, dialect, violations);
     checkMinTruncationLength(token, dialect, violations);
     checkTruncationInPhrase(token, tokens, i, dialect, violations);
+    checkUndocumentedTruncation(token, dialect, violations);
+    checkWildcardsPerWord(token, dialect, violations);
 
     // --- Field tag checks ---
     checkBracketFieldTag(token, tokens, i, dialect, violations);
@@ -97,6 +102,9 @@ function checkDialect(tokens, query, dialect) {
 
     // --- Proximity checks ---
     checkPubmedProximity(token, dialect, violations);
+    checkTildeProximity(token, dialect, violations);
+    checkProximityField(token, dialect, violations);
+    checkProximityWildcard(token, dialect, violations);
     checkNearOperator(token, dialect, violations);
     checkNextOperator(token, dialect, violations);
 
@@ -167,12 +175,52 @@ function checkNotKeyword(token, dialect, violations) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Resolve a rule's message, severity and suggestion: the dialect's own entry
+ * in `dialect.rules` (when it has one) overrides the defaults. Used by the
+ * truncation, wildcard and proximity rules, whose wording and severity
+ * genuinely differ per database.
+ */
+function ruleText(dialect, id, defaults) {
+  const own = dialect.rules?.[id] ?? {};
+  const suggestion = own.suggestion ?? defaults.suggestion;
+  return {
+    message: own.message ?? defaults.message,
+    severity: own.severity ?? defaults.severity,
+    ...(suggestion ? { suggestion } : {}),
+  };
+}
+
+const WORD_TOKEN_TYPES = new Set([
+  'TERM', 'WILDCARD_RIGHT', 'WILDCARD_LEFT', 'WILDCARD_INTERNAL', 'WILDCARD_SINGLE',
+]);
+
+/**
+ * Describe where the wildcards sit in a single word. Works from the token's
+ * value rather than its type, because a word can carry more than one kind of
+ * wildcard (leuk*mia*, *glycemi*, wom?n*) and the tokenizer assigns one type.
+ *
+ * @returns {{ left: boolean, right: boolean, internal: boolean, single: boolean, stars: number } | null}
+ */
+function wildcardShape(token) {
+  if (!WORD_TOKEN_TYPES.has(token.type)) return null;
+  const v = token.value;
+  if (!/[*?]/.test(v)) return null;
+  return {
+    left: v.length > 1 && v.startsWith('*'),
+    right: v.length > 1 && v.endsWith('*'),
+    internal: v.length > 2 && v.slice(1, -1).includes('*'),
+    single: v.includes('?'),
+    stars: (v.match(/\*/g) || []).length,
+  };
+}
+
+/**
  * Rule: TRUNCATION_NOT_SUPPORTED
- * Google Scholar and ClinicalTrials.gov do not support character-level truncation.
+ * Google Scholar does not support character-level truncation.
  */
 function checkRightTruncation(token, dialect, violations) {
   if (dialect.supportsRightTruncation) return;
-  if (token.type !== 'WILDCARD_RIGHT') return;
+  if (!wildcardShape(token)?.right) return;
 
   violations.push({
     rule: 'TRUNCATION_NOT_SUPPORTED',
@@ -185,17 +233,41 @@ function checkRightTruncation(token, dialect, violations) {
 }
 
 /**
+ * Rule: TRUNCATION_UNDOCUMENTED
+ * The database accepts * but documents nothing about it, and it does not
+ * reliably expand (ClinicalTrials.gov: stent* = stent, sten* = 106 studies).
+ */
+function checkUndocumentedTruncation(token, dialect, violations) {
+  if (!dialect.rightTruncationUndocumented) return;
+  if (!wildcardShape(token)?.right) return;
+
+  violations.push({
+    rule: 'TRUNCATION_UNDOCUMENTED',
+    ...ruleText(dialect, 'TRUNCATION_UNDOCUMENTED', {
+      message: 'Truncation (*) behaviour is undocumented and may not expand as expected',
+      severity: 'warning',
+      suggestion: 'List the word variants explicitly with OR',
+    }),
+    databases: [],
+    start: token.start,
+    end: token.end,
+  });
+}
+
+/**
  * Rule: LEFT_TRUNCATION_NOT_SUPPORTED
  * Only Cochrane supports *term (left truncation).
  */
 function checkLeftTruncation(token, dialect, violations) {
   if (dialect.supportsLeftTruncation) return;
-  if (token.type !== 'WILDCARD_LEFT') return;
+  if (!wildcardShape(token)?.left) return;
 
   violations.push({
     rule: 'LEFT_TRUNCATION_NOT_SUPPORTED',
-    message: 'Left truncation (*term) is only supported in Cochrane',
-    severity: 'error',
+    ...ruleText(dialect, 'LEFT_TRUNCATION_NOT_SUPPORTED', {
+      message: 'Left truncation (*term) is only supported in Cochrane',
+      severity: 'error',
+    }),
     databases: [],
     start: token.start,
     end: token.end,
@@ -208,7 +280,7 @@ function checkLeftTruncation(token, dialect, violations) {
  */
 function checkInternalWildcard(token, dialect, violations) {
   if (dialect.supportsInternalWildcard) return;
-  if (token.type !== 'WILDCARD_INTERNAL') return;
+  if (!wildcardShape(token)?.internal) return;
 
   violations.push({
     rule: 'INTERNAL_WILDCARD_NOT_SUPPORTED',
@@ -226,12 +298,14 @@ function checkInternalWildcard(token, dialect, violations) {
  */
 function checkSingleCharWildcard(token, dialect, violations) {
   if (dialect.supportsSingleCharWildcard) return;
-  if (token.type !== 'WILDCARD_SINGLE') return;
+  if (!wildcardShape(token)?.single) return;
 
   violations.push({
     rule: 'SINGLE_CHAR_WILDCARD_NOT_SUPPORTED',
-    message: 'Single character wildcard (?) is only supported in Cochrane',
-    severity: 'error',
+    ...ruleText(dialect, 'SINGLE_CHAR_WILDCARD_NOT_SUPPORTED', {
+      message: 'Single character wildcard (?) is only supported in Cochrane',
+      severity: 'error',
+    }),
     databases: [],
     start: token.start,
     end: token.end,
@@ -240,29 +314,59 @@ function checkSingleCharWildcard(token, dialect, violations) {
 
 /**
  * Rule: MIN_TRUNCATION_LENGTH
- * PMC requires 4 chars before *, Cochrane requires 3.
+ * PubMed and PMC require 4 characters before the first *, Cochrane 3.
  */
 function checkMinTruncationLength(token, dialect, violations) {
-  if (dialect.minTruncationLength === 0) return;
-  if (token.type !== 'WILDCARD_RIGHT') return;
+  if (!dialect.minTruncationLength) return;
+  const shape = wildcardShape(token);
+  if (!shape?.right || shape.left) return;
 
-  const stem = token.value.replace(/\*$/, '');
+  const stem = token.value.slice(0, token.value.indexOf('*'));
   if (stem.length < dialect.minTruncationLength) {
+    const text = ruleText(dialect, 'MIN_TRUNCATION_LENGTH', {
+      message: `Requires at least ${dialect.minTruncationLength} characters before the * wildcard`,
+      severity: 'error',
+      suggestion: `Add more characters before * — need at least ${dialect.minTruncationLength}`,
+    });
     violations.push({
       rule: 'MIN_TRUNCATION_LENGTH',
-      message: `Requires at least ${dialect.minTruncationLength} characters before the * wildcard (found ${stem.length})`,
-      severity: 'error',
+      ...text,
+      message: `${text.message} (found ${stem.length})`,
       databases: [],
       start: token.start,
       end: token.end,
-      suggestion: `Add more characters before * — need at least ${dialect.minTruncationLength}`,
     });
   }
 }
 
 /**
+ * Rule: MULTIPLE_WILDCARDS_IN_WORD
+ * Cochrane allows at most one * per word (leuk*mia* is rejected); ? may be
+ * combined with a single *.
+ */
+function checkWildcardsPerWord(token, dialect, violations) {
+  if (!dialect.maxWildcardsPerWord) return;
+  const shape = wildcardShape(token);
+  if (!shape || shape.stars <= dialect.maxWildcardsPerWord) return;
+
+  violations.push({
+    rule: 'MULTIPLE_WILDCARDS_IN_WORD',
+    ...ruleText(dialect, 'MULTIPLE_WILDCARDS_IN_WORD', {
+      message: `Only ${dialect.maxWildcardsPerWord} * wildcard is allowed per word (found ${shape.stars} in ${token.value})`,
+      severity: 'error',
+      suggestion: 'Use one * per word, or combine variants with OR',
+    }),
+    databases: [],
+    start: token.start,
+    end: token.end,
+  });
+}
+
+/**
  * Rule: TRUNCATION_IN_PHRASE
- * PubMed and PMC cannot combine truncation with phrase searching.
+ * Europe PMC, Cochrane and others cannot combine truncation with a quoted
+ * phrase. PubMed can ("colo* cancer*"); PMC documents it but it is
+ * unreliable, so PMC downgrades this to a warning via its dialect rules.
  */
 function checkTruncationInPhrase(token, tokens, index, dialect, violations) {
   if (dialect.supportsTruncationInPhrases) return;
@@ -273,12 +377,14 @@ function checkTruncationInPhrase(token, tokens, index, dialect, violations) {
   if (content.includes('*')) {
     violations.push({
       rule: 'TRUNCATION_IN_PHRASE',
-      message: 'Cannot combine truncation (*) with phrase searching (quotes)',
-      severity: 'error',
+      ...ruleText(dialect, 'TRUNCATION_IN_PHRASE', {
+        message: 'Cannot combine truncation (*) with phrase searching (quotes)',
+        severity: 'error',
+        suggestion: 'Remove the wildcard from inside the quoted phrase, or remove the quotes',
+      }),
       databases: [],
       start: token.start,
       end: token.end,
-      suggestion: 'Remove the wildcard from inside the quoted phrase, or remove the quotes',
     });
   }
 }
@@ -694,11 +800,82 @@ function checkMeshTag(token, dialect, violations) {
 function checkPubmedProximity(token, dialect, violations) {
   if (dialect.supportsPubmedProximity) return;
   if (token.type !== 'PROXIMITY') return;
+  if (token.proximity?.style === 'tilde') return;
 
   violations.push({
     rule: 'PUBMED_PROXIMITY_NOT_SUPPORTED',
     message: 'PubMed proximity syntax is not recognized',
     severity: 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+  });
+}
+
+/**
+ * Rule: TILDE_PROXIMITY_NOT_SUPPORTED
+ * Europe PMC (Lucene) proximity "t1 t2"~N. PubMed and PMC read ~N as a
+ * separate term (N[UID]) and return nothing; they use "t1 t2"[field:~N].
+ */
+function checkTildeProximity(token, dialect, violations) {
+  if (dialect.supportsTildeProximity) return;
+  if (token.type !== 'PROXIMITY' || token.proximity?.style !== 'tilde') return;
+
+  violations.push({
+    rule: 'TILDE_PROXIMITY_NOT_SUPPORTED',
+    message: 'Europe PMC proximity syntax "t1 t2"~N is not recognized',
+    severity: 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+    suggestion: `"t1 t2"~N is Europe PMC only; in PubMed/PMC write ${token.proximity.phrase}[tiab:~${token.proximity.distance}]`,
+  });
+}
+
+/**
+ * Rule: PROXIMITY_FIELD_NOT_SUPPORTED
+ * "t1 t2"[field:~N] only works in some fields. Elsewhere PubMed and PMC drop
+ * the distance silently (e.g. [ab:~3] becomes an All Fields search).
+ */
+function checkProximityField(token, dialect, violations) {
+  if (!dialect.supportsPubmedProximity || !dialect.proximityFields) return;
+  if (token.type !== 'PROXIMITY' || token.proximity?.style !== 'field') return;
+
+  const allowed = dialect.proximityFields.map((f) => f.toLowerCase());
+  const bad = token.proximity.fields.filter((f) => !allowed.includes(f.toLowerCase()));
+  if (bad.length === 0) return;
+
+  violations.push({
+    rule: 'PROXIMITY_FIELD_NOT_SUPPORTED',
+    message: `${dialect.name} does not support proximity searching in [${bad.join(', ')}] — the distance is silently ignored. Proximity works only in: ${dialect.proximityFields.map((f) => `[${f}]`).join(', ')}`,
+    severity: 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+    suggestion: `Use a supported field, e.g. ${token.proximity.phrase}[tiab:~${token.proximity.distance}]`,
+  });
+}
+
+/**
+ * Rule: PROXIMITY_WITH_WILDCARD
+ * Proximity searching is not compatible with wildcards: PubMed drops the
+ * proximity operator when the phrase contains *.
+ */
+function checkProximityWildcard(token, dialect, violations) {
+  if (token.type !== 'PROXIMITY' || !token.proximity) return;
+  const supported = token.proximity.style === 'tilde'
+    ? dialect.supportsTildeProximity
+    : dialect.supportsPubmedProximity;
+  if (!supported) return; // the syntax itself is already flagged
+  if (!token.proximity.phrase.includes('*')) return;
+
+  violations.push({
+    rule: 'PROXIMITY_WITH_WILDCARD',
+    ...ruleText(dialect, 'PROXIMITY_WITH_WILDCARD', {
+      message: 'Proximity searching is not compatible with wildcards (*) — the proximity operator will be ignored',
+      severity: 'warning',
+      suggestion: 'Remove the * from the proximity phrase, or OR together the full word variants',
+    }),
     databases: [],
     start: token.start,
     end: token.end,
@@ -814,7 +991,8 @@ function checkQueryLength(query, dialect, violations) {
 /**
  * Rule: MIXED_BOOLEANS_NO_PARENS
  * When both AND and OR are used without parentheses, behavior differs across databases.
- * PubMed = left-to-right, Cochrane/CT.gov = NOT > AND > OR.
+ * PubMed = left-to-right, Cochrane/CT.gov = NOT > AND > OR, Europe PMC = Lucene
+ * (neither: stent OR thrombosis AND restenosis matches neither grouping).
  */
 function checkMixedBooleansWithoutParens(tokens, dialect, violations) {
   let hasAnd = false;
@@ -842,7 +1020,9 @@ function checkMixedBooleansWithoutParens(tokens, dialect, violations) {
   if (hasAnd && hasOr && !hasParens) {
     violations.push({
       rule: 'MIXED_BOOLEANS_NO_PARENS',
-      message: 'Mixed AND/OR operators without parentheses — different databases process these in different order, which may produce different results',
+      message: dialect.operatorPrecedence === 'lucene'
+        ? `Mixed AND/OR operators without parentheses give unpredictable results in ${dialect.name} — it applies neither left-to-right nor AND-before-OR grouping`
+        : 'Mixed AND/OR operators without parentheses — different databases process these in different order, which may produce different results',
       severity: 'warning',
       databases: [],
       start: firstMixed ? firstMixed.start : 0,

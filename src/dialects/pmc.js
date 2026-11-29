@@ -29,10 +29,21 @@ export const pmc = {
   supportsLeftTruncation: false,
   supportsInternalWildcard: false,
   supportsSingleCharWildcard: false,
+  // Documented as supported ("clinical laboratory test*"), but live
+  // "drug elut* stent*"[body] returned 0 hits, so TRUNCATION_IN_PHRASE is
+  // downgraded to a warning in `rules` below rather than switched off.
   supportsTruncationInPhrases: false,
 
   // --- Proximity ---
   supportsPubmedProximity: true,
+  // Fields that accept "t1 t2"[field:~N] (PMC user guide). Live:
+  // "stent thrombosis"[body:~3] = 17,730 hits; [ab:~3] fell back to All Fields.
+  // Long forms [Title:~3] and [Title/Abstract:~3] verified live.
+  proximityFields: [
+    'ack', 'ad', 'all', 'body', 'cois', 'cn', 'das', 'capt', 'gr', 'meth',
+    'refr', 'sect', 'ti', 'tiab', 'title', 'title/abstract',
+  ],
+  supportsTildeProximity: false, // "t1 t2"~5 is read as "t1 t2" AND 5[UID]
   supportsNearOperator: false,
   supportsNextOperator: false,
 
@@ -83,9 +94,9 @@ export const pmc = {
     },
     TRUNCATION_IN_PHRASE: {
       id: 'TRUNCATION_IN_PHRASE',
-      message: 'Cannot combine truncation (*) with phrase searching (quotes)',
-      severity: 'error',
-      suggestion: 'Remove the wildcard from inside the quoted phrase, or remove the quotes',
+      message: 'PMC documents truncation inside quoted phrases, but in practice it may return no results',
+      severity: 'warning',
+      suggestion: 'Check the hit count, or search the phrase without * and OR the word variants',
     },
     MIXED_BOOLEANS_NO_PARENS: {
       id: 'MIXED_BOOLEANS_NO_PARENS',

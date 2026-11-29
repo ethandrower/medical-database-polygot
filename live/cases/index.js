@@ -32,10 +32,12 @@ import { baseline } from './baseline.js';
 import { fieldTags } from './field-tags.js';
 import { fullText } from './full-text.js';
 import { cochraneMesh } from './cochrane-mesh.js';
+import { truncationProximity } from './truncation-proximity.js';
 
 export const cases = [
   ...baseline,
   ...fieldTags,
   ...fullText,
   ...cochraneMesh,
+  ...truncationProximity,
 ];

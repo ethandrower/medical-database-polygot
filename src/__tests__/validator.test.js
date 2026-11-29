@@ -270,10 +270,14 @@ describe('validate() — Cross-Database Conflict Detection', () => {
     expect(violation).toBeTruthy();
   });
 
-  it('flags truncation for ClinicalTrials.gov', () => {
+  it('warns (not errors) on truncation for ClinicalTrials.gov', () => {
+    // CT.gov v2 API, 29 Nov 2026: * is accepted (stent* = 6,889, same as
+    // stent; sten* = 106), so it is an undocumented-behaviour warning.
     const result = validate('transplant*', ['clinicaltrials']);
-    const violation = result.violations.find(v => v.rule === 'TRUNCATION_NOT_SUPPORTED');
+    expect(result.violations.find(v => v.rule === 'TRUNCATION_NOT_SUPPORTED')).toBeUndefined();
+    const violation = result.violations.find(v => v.rule === 'TRUNCATION_UNDOCUMENTED');
     expect(violation).toBeTruthy();
+    expect(violation.severity).toBe('warning');
   });
 
   it('allows truncation for PubMed', () => {
@@ -493,15 +497,29 @@ describe('validate() — Cross-Database Conflict Detection', () => {
 
 describe('validate() — Multi-Database Violation Grouping', () => {
   it('groups the same violation across multiple affected databases', () => {
-    // truncation* should fail for both Google Scholar and ClinicalTrials.gov
-    const result = validate('transplant*', ['pubmed', 'google-scholar', 'clinicaltrials']);
-    const truncViolations = result.violations.filter(v => v.rule === 'TRUNCATION_NOT_SUPPORTED');
+    // *glycemia should fail for every database except Cochrane. (This used
+    // to use transplant* with CT.gov, but CT.gov accepts * per the v2 API on
+    // 29 Nov 2026: stent* = 6,889, so it now only warns.)
+    const result = validate('*glycemia', ['pubmed', 'google-scholar', 'clinicaltrials', 'cochrane']);
+    const leftViolations = result.violations.filter(v => v.rule === 'LEFT_TRUNCATION_NOT_SUPPORTED');
 
-    // Should be grouped into one violation with both databases listed
-    expect(truncViolations).toHaveLength(1);
-    expect(truncViolations[0].databases).toContain('google-scholar');
-    expect(truncViolations[0].databases).toContain('clinicaltrials');
-    expect(truncViolations[0].databases).not.toContain('pubmed');
+    // Should be grouped into one violation with all three databases listed
+    expect(leftViolations).toHaveLength(1);
+    expect(leftViolations[0].databases).toEqual(['pubmed', 'google-scholar', 'clinicaltrials']);
+    expect(leftViolations[0].databases).not.toContain('cochrane');
+  });
+
+  it('splits a rule into separate cards when databases disagree on severity', () => {
+    // transplant*: Google Scholar errors (no truncation), CT.gov only warns
+    // (CT.gov v2 API 29 Nov 2026: * accepted, undocumented), PubMed is clean.
+    const result = validate('transplant*', ['pubmed', 'google-scholar', 'clinicaltrials']);
+    const scholar = result.violations.filter(v => v.rule === 'TRUNCATION_NOT_SUPPORTED');
+    expect(scholar).toHaveLength(1);
+    expect(scholar[0].databases).toEqual(['google-scholar']);
+    const ctgov = result.violations.filter(v => v.rule === 'TRUNCATION_UNDOCUMENTED');
+    expect(ctgov).toHaveLength(1);
+    expect(ctgov[0].databases).toEqual(['clinicaltrials']);
+    expect(result.violations.some(v => v.databases.includes('pubmed'))).toBe(false);
   });
 
   it('returns no phase 2 violations when phase 1 fails', () => {

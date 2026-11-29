@@ -34,6 +34,9 @@ export const cochrane = {
   supportsLeftTruncation: true,       // *glycemia — unique to Cochrane
   supportsInternalWildcard: true,     // leuk*mia — unique to Cochrane
   supportsSingleCharWildcard: true,   // wom?n — unique to Cochrane
+  // Cochrane syntax guide: two or more * in one word are not allowed
+  // (leuk*mia*); ? may be combined with one *.
+  maxWildcardsPerWord: 1,
   supportsTruncationInPhrases: false, // Must use NEXT instead
 
   // --- Proximity ---
@@ -87,6 +90,12 @@ export const cochrane = {
       id: 'MIN_TRUNCATION_LENGTH',
       message: 'Cochrane requires at least 3 characters before the * wildcard',
       severity: 'error',
+    },
+    MULTIPLE_WILDCARDS_IN_WORD: {
+      id: 'MULTIPLE_WILDCARDS_IN_WORD',
+      message: 'Cochrane allows only one * per word (e.g. leuk*mia* is not allowed); ? may be combined with one *',
+      severity: 'error',
+      suggestion: 'Keep one * per word, or OR together the variants',
     },
     TRUNCATION_IN_PHRASE: {
       id: 'TRUNCATION_IN_PHRASE',

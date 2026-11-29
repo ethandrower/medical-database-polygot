@@ -12,7 +12,7 @@
  *   - Europe PMC prefix:   TITLE:"gene therapy", ABSTRACT:cancer
  *   - Google Scholar ops:   intitle:cancer, author:"Smith", source:"Nature"
  *   - Boolean operators:    AND, OR, NOT (case-sensitive detection)
- *   - Proximity operators:  NEAR, NEAR/N, NEXT, "t1 t2"[field:~N]
+ *   - Proximity operators:  NEAR, NEAR/N, NEXT, "t1 t2"[field:~N], "t1 t2"~N
  *   - Wildcards:            term*, *term, te*rm, wom?n
  *   - Phrases:              "exact phrase"
  *   - History references:   #1, #2, #0
@@ -101,8 +101,10 @@ export function tokenize(query) {
 // ---------------------------------------------------------------------------
 
 /**
- * Match a double-quoted phrase, including PubMed proximity syntax.
- * Handles: "exact phrase", "gene therapy"[mesh], "t1 t2"[tiab:~3]
+ * Match a double-quoted phrase, including proximity syntax.
+ * Handles: "exact phrase", "gene therapy"[mesh], "t1 t2"[tiab:~3] (PubMed/PMC),
+ * "t1 t2"~3 (Europe PMC). Proximity tokens carry a `proximity` object:
+ * { style: 'field' | 'tilde', phrase, fields, distance }.
  *
  * @param {string} q
  * @param {number} pos
@@ -123,12 +125,38 @@ function matchPhrase(q, pos) {
     end++;
   }
 
-  // Check if followed by PubMed proximity syntax: [field:~N]
+  // Check if followed by PubMed/PMC proximity syntax: [field:~N].
+  // Field names may be long forms such as [Title/Abstract:~3].
   const afterPhrase = q.slice(end);
-  const proximityMatch = afterPhrase.match(/^\[([a-zA-Z,]+):~(\d+)\]/);
+  const phrase = q.slice(pos, end);
+  const proximityMatch = afterPhrase.match(/^\[([a-zA-Z][a-zA-Z/ ,-]*):~(\d+)\]/);
   if (proximityMatch) {
     const fullEnd = end + proximityMatch[0].length;
-    return { type: 'PROXIMITY', value: q.slice(pos, fullEnd), start: pos, end: fullEnd };
+    return {
+      type: 'PROXIMITY',
+      value: q.slice(pos, fullEnd),
+      start: pos,
+      end: fullEnd,
+      proximity: {
+        style: 'field',
+        phrase,
+        fields: proximityMatch[1].split(',').map((f) => f.trim()),
+        distance: Number(proximityMatch[2]),
+      },
+    };
+  }
+
+  // Check if followed by Europe PMC (Lucene) proximity syntax: "t1 t2"~N
+  const tildeMatch = afterPhrase.match(/^~(\d+)(?![\w.])/);
+  if (tildeMatch) {
+    const fullEnd = end + tildeMatch[0].length;
+    return {
+      type: 'PROXIMITY',
+      value: q.slice(pos, fullEnd),
+      start: pos,
+      end: fullEnd,
+      proximity: { style: 'tilde', phrase, fields: [], distance: Number(tildeMatch[1]) },
+    };
   }
 
   // Check if followed by a bracket field tag: [ti], [tiab], [mesh], etc.
