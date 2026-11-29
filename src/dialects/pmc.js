@@ -37,8 +37,9 @@ export const pmc = {
   // Fields that accept "t1 t2"[field:~N] (PMC user guide). Live:
   // "stent thrombosis"[body:~3] = 17,730 hits; [ab:~3] fell back to All Fields.
   // Long forms [Title:~3] and [Title/Abstract:~3] verified live.
+  // 'cois', not the guide's 'coi': live 29 Nov 2026 [cois:~3] -> [Conflict of Interest Statements:~3], [coi:~3] -> All Fields.
   proximityFields: [
-    'ack', 'ad', 'all', 'body', 'coi', 'cn', 'das', 'capt', 'gr', 'meth',
+    'ack', 'ad', 'all', 'body', 'cois', 'cn', 'das', 'capt', 'gr', 'meth',
     'refr', 'sect', 'ti', 'tiab', 'title', 'title/abstract',
   ],
   supportsTildeProximity: false, // "t1 t2"~5 is read as "t1 t2" AND 5[UID]

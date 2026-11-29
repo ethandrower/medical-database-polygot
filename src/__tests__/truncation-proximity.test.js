@@ -220,7 +220,8 @@ describe('PROXIMITY_FIELD_NOT_SUPPORTED', () => {
   });
 
   it('PMC: every documented proximity field is allowed', () => {
-    for (const f of ['ack', 'ad', 'all', 'body', 'coi', 'cn', 'das', 'capt', 'gr', 'meth', 'refr', 'sect', 'ti', 'tiab']) {
+    // 'cois' not 'coi': live PMC maps [cois:~3] to Conflict of Interest Statements, [coi:~3] falls back to All Fields
+    for (const f of ['ack', 'ad', 'all', 'body', 'cois', 'cn', 'das', 'capt', 'gr', 'meth', 'refr', 'sect', 'ti', 'tiab']) {
       expect(one(`"stent thrombosis"[${f}:~3]`, ['pmc'], 'PROXIMITY_FIELD_NOT_SUPPORTED'), f).toBeUndefined();
     }
   });
