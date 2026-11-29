@@ -263,3 +263,20 @@ medical-search-polygot/
 ## License
 
 UNLICENSED — Internal CiteMed use only.
+
+---
+
+## Live Conformance Tests
+
+Every rule here describes how a real database behaves, and databases change.
+`live/cases/` pins each fact to what the validator must say about the same query:
+
+- **Offline (in `npm test`):** the validator's verdict for each case.
+- **Live (`npm run test:live`):** each case's probe against the public NCBI
+  E-utilities (PubMed, PMC), Europe PMC REST and ClinicalTrials.gov v2 APIs.
+  Run it before changing a rule and periodically to catch drift. Pass a filter
+  to run a subset: `npm run test:live -- epmc`.
+
+A failing probe means the database changed; a failing validator check means
+the rule is wrong. Cochrane, Ovid, Embase.com and Google Scholar have no
+public API, so their cases cite documentation instead of probing.
