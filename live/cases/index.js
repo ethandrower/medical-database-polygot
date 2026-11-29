@@ -33,6 +33,7 @@ import { fieldTags } from './field-tags.js';
 import { fullText } from './full-text.js';
 import { cochraneMesh } from './cochrane-mesh.js';
 import { truncationProximity } from './truncation-proximity.js';
+import { ovidEmbase } from './ovid-embase.js';
 
 export const cases = [
   ...baseline,
@@ -40,4 +41,5 @@ export const cases = [
   ...fullText,
   ...cochraneMesh,
   ...truncationProximity,
+  ...ovidEmbase,
 ];

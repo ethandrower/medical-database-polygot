@@ -22,7 +22,7 @@ export type TokenType =
   | 'PAREN_CLOSE'
   | 'BRACKET_FIELD_TAG'    // PubMed-style [tag]
   | 'COCHRANE_MESH'        // Cochrane MeSH [mh Term], [mh ^"Multi Word"/AE]
-  | 'DOT_FIELD_TAG'        // (unused placeholder — Cochrane uses colon syntax)
+  | 'DOT_FIELD_TAG'        // Ovid field suffix .ti. .ti,ab,kf. (ovid and embase-com modes)
   | 'COLON_FIELD_TAG'      // Cochrane :ti, :ab, :kw
   | 'AREA_FIELD_TAG'       // ClinicalTrials.gov AREA[Field]
   | 'PREFIX_FIELD_TAG'     // Europe PMC FIELD: or Google Scholar intitle:
@@ -34,7 +34,23 @@ export type TokenType =
   | 'HISTORY_REF'          // #1, #2, etc.
   | 'MINUS_PREFIX'         // Google Scholar -term
   | 'RANGE'                // ClinicalTrials.gov RANGE[...] or Europe PMC [a TO b]
+  // --- Ovid mode ---
+  | 'OPERATOR_ADJ'         // adj, adjN (also recognised in embase-com mode, to flag it)
+  | 'SUBJECT_HEADING'      // exp *Drug-Eluting Stents/ae,co  (meta: heading, exploded, focus, subheadings)
+  | 'SET_REF'              // bare line number: 1 or 2
+  | 'COMBINE'              // or/1-5, and/3,4  (meta: operator, ranges)
+  | 'LINE_LABEL'           // the line's own printed number: "3 exp Stents/"
+  | 'OVID_COMMAND'         // limit, remove duplicates from
+  | 'OVID_LIMIT_SPEC'      // "to english language" after limit N
+  | 'OVID_ANNOTATION'      // [mp=title, abstract, ...] copied from Ovid's history
+  | 'FREQUENCY'            // /freq=3
+  // --- Embase.com mode ---
+  | 'EMTREE_SUFFIX'        // /exp /de /mj after a term or 'phrase' (empty suffix = Ovid trailing /)
+  | 'LIMIT_TAG'            // [english]/lim
   | 'UNKNOWN';
+
+/** Tokenizer grammar. Chosen per dialect via DialectConfig.tokenizerMode. */
+export type TokenizerMode = 'default' | 'ovid' | 'embase-com';
 
 /** A single token produced by the tokenizer. */
 export interface Token {
@@ -44,6 +60,10 @@ export interface Token {
   start: number;
   /** End position (exclusive) in the original query string. */
   end: number;
+  /** Ovid mode only: the set (non-empty line, 1-based) this token belongs to. */
+  line?: number;
+  /** Mode-specific detail, e.g. parsed fields of a suffix or the ranges of or/1-5. */
+  meta?: Record<string, unknown>;
   /** Parsed details, present on PROXIMITY tokens only. */
   proximity?: ProximityInfo;
 }
@@ -136,8 +156,23 @@ export interface ValidationResult {
   violations: Violation[];
   /** Whether Phase 1 (structural) passed without errors. */
   structurallyComplete: boolean;
-  /** The token stream (useful for UI highlighting). */
+  /**
+   * The token stream (useful for UI highlighting). When dialects with
+   * different grammars are validated together, this is the default-grammar
+   * stream if one was produced, otherwise the first mode's.
+   */
   tokens: Token[];
+  /**
+   * Present only when at least one selected dialect has its own grammar
+   * (Ovid, Embase.com): one token stream per tokenizer mode used.
+   */
+  tokensByMode?: Partial<Record<TokenizerMode, Token[]>>;
+  /**
+   * Present only when an auto-detect alias was requested: alias id -> the
+   * concrete dialect the query was validated as, e.g.
+   * `{ embase: 'embase-ovid' }`. Violations always name the concrete id.
+   */
+  detectedPlatforms?: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------
@@ -160,7 +195,10 @@ export interface DialectRule {
  * This is the "Strategy" — each database provides one of these.
  */
 export interface DialectConfig {
-  /** Database identifier: 'pubmed' | 'pmc' | 'cochrane' | 'clinicaltrials' | 'google-scholar' | 'europe-pmc' */
+  /**
+   * Database identifier: 'pubmed' | 'pmc' | 'cochrane' | 'clinicaltrials' | 'google-scholar' |
+   * 'europe-pmc' | 'medline-ovid' | 'embase-ovid' | 'embase-com' | 'embase' (auto-detect alias)
+   */
   id: string;
   /** Human-readable name for display. */
   name: string;
@@ -274,6 +312,29 @@ export interface DialectConfig {
   // --- Miscellaneous ---
   /** Database-specific rules keyed by rule ID. */
   rules: Record<string, DialectRule>;
+
+  // --- Own grammar (Ovid, Embase.com) ---
+  /** Tokenizer grammar for this dialect. Omitted = 'default'. */
+  tokenizerMode?: TokenizerMode;
+  /** Search platform, for display: 'ovid' | 'embase.com'. */
+  platform?: string;
+  /**
+   * Own Phase 2 rule set. When present, validatePhase2 calls it instead of the
+   * shared rules (it may call checkSharedRules itself).
+   */
+  check?: (tokens: Token[], query: string, dialect: DialectConfig) => Violation[];
+  /** Ovid only: field suffix codes valid in this database (lower-case, no dots). */
+  allowedOvidFields?: string[];
+  /** Ovid only: codes that exist in the other Ovid database -> where they belong. */
+  ovidFieldsElsewhere?: Record<string, string>;
+  /** Embase.com only: valid /xx suffixes after a term ('exp', 'de', 'mj'). */
+  allowedEmtreeSuffixes?: string[];
+
+  // --- Aliases ---
+  /** Set on an auto-detect alias: the concrete dialect ids it can resolve to. */
+  aliasOf?: string[];
+  /** Set on an auto-detect alias: picks the concrete dialect id for a query. */
+  resolve?: (query: string) => string;
 }
 
 /** A full-text or article-section search field (see getFullTextFields). */
@@ -288,3 +349,11 @@ export interface FullTextField {
 export declare const FULL_TEXT_FIELDS: Record<string, FullTextField[]>;
 export declare const NO_FULL_TEXT: Record<string, string>;
 export declare function getFullTextFields(dialectId: string): { supported: boolean; fields: FullTextField[]; note?: string };
+
+// ---------------------------------------------------------------------------
+// Functions
+// ---------------------------------------------------------------------------
+
+export function validate(query: string, databaseIds: string[]): ValidationResult;
+export function tokenize(query: string, options?: { mode?: TokenizerMode }): Token[];
+export function detectEmbasePlatform(query: string): 'embase-ovid' | 'embase-com';

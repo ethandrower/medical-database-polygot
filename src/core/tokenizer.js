@@ -27,6 +27,8 @@ import { EPMC_FIELDS } from '../dialects/data/epmc-fields.js';
 /** @typedef {import('../types/index.d.ts').Token} Token */
 /** @typedef {import('../types/index.d.ts').TokenType} TokenType */
 
+import { tokenizeOvid } from './ovid-tokenizer.js';
+
 /**
  * Europe PMC searchable fields (generated from its /fields endpoint).
  * Used to distinguish FIELD:value from a plain term containing a colon.
@@ -58,10 +60,24 @@ const CTGOV_AREA_FIELDS = new Set([
 /**
  * Tokenize a search query string into a flat array of tokens.
  *
+ * Modes (`options.mode`):
+ *   'default'     every dialect except the two below (unchanged behaviour)
+ *   'ovid'        Ovid MEDLINE and Embase on Ovid (see ovid-tokenizer.js)
+ *   'embase-com'  Embase.com: the default grammar plus 'quoted'/exp headings,
+ *                 [..]/lim limits, NEXT/n and the $ wildcard
+ *
  * @param {string} query - The raw search query string.
+ * @param {{ mode?: import('../types/index.d.ts').TokenizerMode }} [options]
  * @returns {Token[]} Ordered array of tokens with position info.
  */
-export function tokenize(query) {
+export function tokenize(query, options) {
+  const mode = (options && options.mode) || 'default';
+  if (mode === 'ovid') return tokenizeOvid(query);
+  if (mode !== 'default' && mode !== 'embase-com') {
+    throw new Error(`Unknown tokenizer mode: ${mode}`);
+  }
+  const matchers = mode === 'embase-com' ? EMBASE_COM_MATCHERS : MATCHERS;
+
   /** @type {Token[]} */
   const tokens = [];
   let pos = 0;
@@ -76,7 +92,7 @@ export function tokenize(query) {
     let matched = false;
 
     // Try each pattern in priority order
-    for (const matcher of MATCHERS) {
+    for (const matcher of matchers) {
       const result = matcher(query, pos);
       if (result) {
         tokens.push(result);
@@ -479,6 +495,95 @@ const MATCHERS = [
   matchBracketFieldTag, // [tag] (after paren so we don't confuse [ with ()
   matchColonFieldTag,  // :ti, :ab (after other matchers)
   matchTerm,           // Plain terms and wildcards (catch-all for word-like things)
+];
+
+// ---------------------------------------------------------------------------
+// Embase.com mode — extra matchers tried before the default ones
+// ---------------------------------------------------------------------------
+
+/** 'single-quoted phrase' (straight or curly). Embase.com's phrase syntax. */
+function matchSingleQuotedPhrase(q, pos) {
+  const open = q[pos];
+  if (open !== "'" && open !== '‘') return null;
+  if (pos > 0 && !/[\s(]/.test(q[pos - 1])) return null; // an apostrophe, not a quote
+  let end = pos + 1;
+  while (end < q.length && q[end] !== "'" && q[end] !== '’' && q[end] !== '\n') end++;
+  const closed = end < q.length && q[end] !== '\n';
+  if (closed) end++;
+  const token = { type: 'PHRASE', value: q.slice(pos, end), start: pos, end };
+  token.meta = { quote: open === "'" ? 'single' : 'curly-single', unclosed: !closed };
+  return token;
+}
+
+/** [english]/lim, [conference abstract]/lim, [2010-2020]/py */
+function matchLimitTag(q, pos) {
+  if (q[pos] !== '[') return null;
+  const m = q.slice(pos).match(/^\[[^\]\n]+\]\/([a-z]+)/i);
+  if (!m) return null;
+  return { type: 'LIMIT_TAG', value: m[0], start: pos, end: pos + m[0].length, meta: { suffix: m[1].toLowerCase() } };
+}
+
+/** /exp, /de, /mj after a quoted term or word; a bare trailing / is Ovid heading syntax. */
+function matchEmtreeSuffix(q, pos) {
+  if (q[pos] !== '/' || pos === 0) return null;
+  if (!/['’"\w]/.test(q[pos - 1])) return null;
+  const m = q.slice(pos).match(/^\/([a-z]*)(?![a-z0-9])/i);
+  if (!m) return null;
+  return { type: 'EMTREE_SUFFIX', value: m[0], start: pos, end: pos + m[0].length, meta: { suffix: m[1].toLowerCase() } };
+}
+
+/** NEXT/n, and near/n or next/n in any case. */
+function matchProximityN(q, pos) {
+  const m = q.slice(pos).match(/^(near|next)\/(\d+)\b/i);
+  if (!m) return null;
+  const type = m[1].toUpperCase() === 'NEAR' ? 'OPERATOR_NEAR' : 'OPERATOR_NEXT';
+  return { type, value: m[0], start: pos, end: pos + m[0].length };
+}
+
+/** Ovid adjN, recognised so Embase.com can flag it. */
+function matchAdj(q, pos) {
+  if (pos > 0 && /\w/.test(q[pos - 1])) return null;
+  const m = q.slice(pos).match(/^adj(\d*)(?![A-Za-z0-9_])/i);
+  if (!m) return null;
+  return { type: 'OPERATOR_ADJ', value: m[0], start: pos, end: pos + m[0].length };
+}
+
+/** Ovid .ti,ab. field suffix, recognised so Embase.com can flag it. */
+function matchDotSuffix(q, pos) {
+  if (q[pos] !== '.' || pos === 0 || /\s/.test(q[pos - 1])) return null;
+  const m = q.slice(pos).match(/^\.([A-Za-z]{2,3}(?:,[A-Za-z]{2,3})*)\.?(?![A-Za-z0-9])/);
+  if (!m) return null;
+  return { type: 'DOT_FIELD_TAG', value: m[0], start: pos, end: pos + m[0].length, meta: { fields: m[1].toLowerCase().split(',') } };
+}
+
+/** :ti,ab,kw after a quote, word, wildcard or ) — Embase.com puts it after 'phrases'. */
+function matchEmbaseColonTag(q, pos) {
+  if (q[pos] !== ':' || pos === 0) return null;
+  if (!/[)'’"\w*?$]/.test(q[pos - 1])) return null;
+  const m = q.slice(pos).match(/^:([a-zA-Z]+(?:,[a-zA-Z]+)*)/);
+  if (!m) return null;
+  return { type: 'COLON_FIELD_TAG', value: m[0], start: pos, end: pos + m[0].length };
+}
+
+/** A term containing the $ wildcard (zero or one character on Embase.com). */
+function matchDollarTerm(q, pos) {
+  const m = q.slice(pos).match(/^[a-zA-Z0-9*?$][\w*?$-]*/);
+  if (!m || !m[0].includes('$')) return null;
+  const value = m[0];
+  const type = /^[*$?]/.test(value) ? 'WILDCARD_LEFT' : 'WILDCARD_SINGLE';
+  return { type, value, start: pos, end: pos + value.length };
+}
+
+const EMBASE_COM_MATCHERS = [
+  matchSingleQuotedPhrase,
+  matchLimitTag,
+  matchEmtreeSuffix,
+  matchProximityN,
+  matchAdj,
+  matchDotSuffix,
+  matchEmbaseColonTag,
+  matchDollarTerm,
+  ...MATCHERS,
 ];
 
 export default tokenize;

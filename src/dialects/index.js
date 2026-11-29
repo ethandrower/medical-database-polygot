@@ -12,7 +12,10 @@ export { cochrane } from './cochrane.js';
 export { clinicaltrials } from './clinicaltrials.js';
 export { googleScholar } from './google-scholar.js';
 export { europePmc } from './europe-pmc.js';
-export { embase } from './embase.js';
+export { embase, detectEmbasePlatform } from './embase.js';
+export { medlineOvid } from './medline-ovid.js';
+export { embaseOvid } from './embase-ovid.js';
+export { embaseCom } from './embase-com.js';
 
 import { pubmed } from './pubmed.js';
 import { pmc } from './pmc.js';
@@ -21,10 +24,14 @@ import { clinicaltrials } from './clinicaltrials.js';
 import { googleScholar } from './google-scholar.js';
 import { europePmc } from './europe-pmc.js';
 import { embase } from './embase.js';
+import { medlineOvid } from './medline-ovid.js';
+import { embaseOvid } from './embase-ovid.js';
+import { embaseCom } from './embase-com.js';
 
 /**
  * Lookup map: dialect ID -> DialectConfig.
  * Used by the main validate() function to resolve database names.
+ * `embase` is an auto-detect alias for `embase-ovid` / `embase-com`.
  *
  * @type {Record<string, import('../types/index.d.ts').DialectConfig>}
  */
@@ -36,6 +43,9 @@ export const dialects = {
   'google-scholar': googleScholar,
   'europe-pmc': europePmc,
   'embase': embase,
+  'medline-ovid': medlineOvid,
+  'embase-ovid': embaseOvid,
+  'embase-com': embaseCom,
 };
 
 /**
