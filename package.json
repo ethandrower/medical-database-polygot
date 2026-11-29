@@ -14,7 +14,8 @@
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/.bin/vitest run",
     "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest",
-    "build:docs": "node scripts/build-docs.js"
+    "build:docs": "node scripts/build-docs.js",
+    "test:live": "node live/run.js"
   },
   "keywords": ["pubmed", "embase", "cochrane", "search-syntax", "medical", "validation"],
   "author": "CiteMed",
