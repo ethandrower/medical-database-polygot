@@ -69,7 +69,7 @@ console.log(result.violations);
 ```javascript
 import { validate, getAvailableDialects } from './src/index.js';
 
-const allDbs = getAvailableDialects(); // ['pubmed', 'pmc', 'cochrane', 'clinicaltrials', 'google-scholar', 'europe-pmc', 'embase']
+const allDbs = getAvailableDialects(); // ['pubmed', 'pmc', 'cochrane', 'clinicaltrials', 'google-scholar', 'europe-pmc', 'embase', 'medline-ovid', 'embase-ovid', 'embase-com']
 const result = validate('cancer[ti] AND "gene therapy"[mesh]', allDbs);
 ```
 
@@ -104,7 +104,52 @@ const phase2Violations = validatePhase2(tokens, ast, [dialect]);
 | `clinicaltrials` | ClinicalTrials.gov | `AREA[Title]` | None | No truncation |
 | `google-scholar` | Google Scholar | `intitle:` | None | 256 char max, no `NOT` |
 | `europe-pmc` | Europe PMC | `TITLE:` | Right | No history refs |
-| `embase` | Embase | *(placeholder)* | Right | Dot-style tags not yet supported |
+| `medline-ovid` | Ovid MEDLINE | `.ti,ab.`, `exp Stents/` | `*` `$` `$N` (end only), `#` `?` | Multi-line; `.kw.`/`.dq.` are Embase-only; no `.tx.` |
+| `embase-ovid` | Embase on Ovid | `.ti,ab,kw.`, `exp stent/` | `*` `$` `$N` (end only), `#` `?` | Multi-line; `.nm.` is MEDLINE-only; no `.tx.` |
+| `embase-com` | Embase.com | `:ti,ab,kw`, `'stent'/exp` | `*` (3+ chars), `?`, `$` | `NEAR/n`, `NEXT/n`; left-to-right booleans |
+| `embase` | Embase (auto-detect) | — | — | Alias: validates as `embase-ovid` or `embase-com` |
+
+### Ovid and Embase
+
+CiteMed never runs Embase or Ovid searches itself: users run them on Ovid or on
+Embase.com and upload a RIS export. The validator checks the string they will paste.
+
+**`embase` auto-detects the platform.** If the query has an Ovid marker it is
+validated as `embase-ovid`, otherwise as `embase-com`. Ovid markers: a dot field
+suffix (`.ti,ab.`, `.tw`), a trailing-slash heading (`exp Stents/`, `Stents/ae`),
+`adj`/`adjN`, line-number references (`1 or 2`, `or/1-5`, `limit 5 to ...`) and
+`$N`. A bare `$` counts only when there is no Embase.com marker, because
+Embase.com also has a `$` wildcard. The choice is reported, and violations name the
+concrete dialect:
+
+```javascript
+const r = validate('exp Stents/ or stent.tx.', ['embase']);
+r.detectedPlatforms;          // { embase: 'embase-ovid' }
+r.violations[0].databases;    // ['embase-ovid']
+```
+
+**Multi-line Ovid strategies.** Pass the whole strategy as one string, one Ovid
+line per text line. Each non-empty line is a set, numbered from 1 (blank lines
+don't count). A line may start with its own printed number (`3 exp Stents/` or
+`3. exp Stents/`). A set reference (`1 or 2`, `or/1-5`, `limit 6 to ...`,
+`remove duplicates from 7`) must point at an earlier line, or it is
+`OVID_SET_REF_UNDEFINED`. Ovid tokens carry `line`, the set number.
+
+**Own grammars.** Ovid and Embase.com have their own tokenizer modes:
+`tokenize(query, { mode: 'ovid' })` and `{ mode: 'embase-com' }`. `validate()`
+picks the mode from each dialect, tokenizes once per mode, and runs each mode's
+structural and database checks. When modes are mixed, structural violations name
+their dialects too, and the result carries `tokensByMode`. The default tokenizer
+and the six existing dialects are unchanged (see the golden regression test).
+
+Supported Ovid syntax: field suffixes on a term, phrase or group
+(`(stent* adj3 thromb*).ti,ab.`); `exp`, `*` focus and `/ae,co` subheadings on
+headings, including unquoted multi-word headings; `.fs.` floating subheadings;
+`$`, `*`, `$N`, `*N` right truncation, `#` and `?` wildcards; `adj`/`adjN`;
+case-insensitive `and`/`or`/`not`; `or/1-5`; `limit` and `remove duplicates`;
+`/freq=N`; optional quotes. Rule sources, and the rules that could not be checked
+against a source (marked `UNVERIFIED`), are listed in `src/core/ovid-rules.js`,
+`src/core/embase-com-rules.js` and the dialect files.
 
 ---
 
@@ -117,6 +162,8 @@ interface ValidationResult {
   violations: Violation[];
   structurallyComplete: boolean; // false if unmatched quotes/parens
   tokens: Token[];
+  tokensByMode?: { default?: Token[]; ovid?: Token[]; 'embase-com'?: Token[] }; // when grammars are mixed
+  detectedPlatforms?: Record<string, string>; // e.g. { embase: 'embase-ovid' }, only when an alias was used
 }
 
 interface Violation {
@@ -137,7 +184,7 @@ Violations with the same position are automatically merged across databases — 
 ## Running Tests
 
 ```bash
-npm test              # Run all 244+ tests once
+npm test              # Run all 450+ tests once
 npm run test:watch    # Watch mode for development
 ```
 
@@ -225,7 +272,10 @@ medical-search-polygot/
 │   ├── core/
 │   │   ├── tokenizer.js      # Lexer — converts query string to token stream
 │   │   ├── parser.js         # Recursive descent parser + structural validation
-│   │   └── validator.js      # Database-specific rule engine
+│   │   ├── validator.js      # Database-specific rule engine
+│   │   ├── ovid-tokenizer.js # Ovid tokenizer mode
+│   │   ├── ovid-rules.js     # Ovid structural + platform rules
+│   │   └── embase-com-rules.js # Embase.com rules
 │   ├── dialects/
 │   │   ├── index.js          # Dialect registry
 │   │   ├── pubmed.js
@@ -234,12 +284,18 @@ medical-search-polygot/
 │   │   ├── clinicaltrials.js
 │   │   ├── google-scholar.js
 │   │   ├── europe-pmc.js
-│   │   └── embase.js         # Placeholder — dot-style tags not yet implemented
+│   │   ├── medline-ovid.js   # Ovid MEDLINE
+│   │   ├── embase-ovid.js    # Embase on Ovid
+│   │   ├── ovid-common.js    # Shared Ovid config and field codes
+│   │   ├── embase-com.js     # Embase.com
+│   │   └── embase.js         # `embase` auto-detect alias
 │   ├── types/
 │   │   └── index.d.ts        # TypeScript type definitions
 │   └── __tests__/
 │       ├── validator.test.js         # Core unit tests
-│       └── comprehensive.test.js    # Cross-database conflict matrix
+│       ├── comprehensive.test.js    # Cross-database conflict matrix
+│       ├── ovid-embase.test.js      # Ovid / Embase.com, alias, mixed, regression golden
+│       └── fixtures/                # Published strategies, default-mode golden
 ├── docs/                     # GitHub Pages demo UI (NOT written documentation)
 │   ├── index.html
 │   ├── app.js
@@ -254,7 +310,8 @@ medical-search-polygot/
 
 ## Known Limitations
 
-- **Embase** — Dot-style field tags (`.ti.`, `.ab.`, `.ti,ab.`) are not yet tokenized. The dialect config exists but validation is incomplete.
+- **Ovid / Embase.com field lists** — the allow-lists cover the common codes; rarer valid codes may be reported as unknown (Ovid: error; Embase.com: warning). Codes not confirmed against a fetched source are marked `UNVERIFIED` in the dialect files.
+- **Demo bundle** — `docs/validator-bundle.js` is not rebuilt for the Ovid/Embase.com dialects: `scripts/build-docs.js` hard-codes its file list and its own `validate()`, so it needs extending first.
 - **Unrecognized field tags** — A valid tag style with an unrecognized tag name (e.g. `[invalidfield]` in PubMed) is not flagged.
 - **Implicit AND** — Queries like `cancer therapy` (no explicit AND) are parsed correctly but operator precedence differences between databases are not warned about.
 
