@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { validate, tokenize } from '../index.js';
+import { validate, tokenize, validatePhase2, getDialect } from '../index.js';
 import { PUBMED_TAGS, PMC_TAGS, PUBMED_NOEXP_TAGS, PMC_NOEXP_TAGS } from '../dialects/data/ncbi-tags.js';
 import { CTGOV_SEARCH_AREAS, CTGOV_FIELD_AREAS } from '../dialects/data/ctgov-areas.js';
 
@@ -226,5 +226,18 @@ describe('Realistic strategies stay clean', () => {
   it('ClinicalTrials.gov', () => {
     const q = 'AREA[InterventionName]stent AND AREA[Condition]thrombosis AND AREA[OverallStatus]COMPLETED';
     expect(validate(q, ['clinicaltrials']).violations).toEqual([]);
+  });
+});
+
+describe('Allow-list checks are opt-in per dialect', () => {
+  it('a colon-style dialect without unknownTagBehaviour is not checked', () => {
+    const custom = { ...getDialect('cochrane'), id: 'custom-colon', unknownTagBehaviour: undefined };
+    const q = 'stent:zz';
+    expect(validatePhase2(tokenize(q), q, [custom]).map((v) => v.rule)).not.toContain('UNKNOWN_FIELD_TAG');
+  });
+
+  it('the same dialect with unknownTagBehaviour is checked', () => {
+    const q = 'stent:zz';
+    expect(validatePhase2(tokenize(q), q, [getDialect('cochrane')]).map((v) => v.rule)).toContain('UNKNOWN_FIELD_TAG');
   });
 });
