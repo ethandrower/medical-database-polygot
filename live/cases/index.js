@@ -29,7 +29,9 @@
  */
 
 import { baseline } from './baseline.js';
+import { ovidEmbase } from './ovid-embase.js';
 
 export const cases = [
   ...baseline,
+  ...ovidEmbase,
 ];
