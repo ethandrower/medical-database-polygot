@@ -508,6 +508,10 @@ function checkAreaFieldTag(token, dialect, violations) {
 //   'all-fields' (PubMed, PMC): silently ignored, term searched in All Fields
 //   'rejected'   (ClinicalTrials.gov): the whole query fails
 //   'unverified' (Cochrane): our list is not confirmed yet, so only warn
+//
+// The check is opt-in: it runs only for dialects that declare
+// unknownTagBehaviour, so a dialect with its own field-code rules (e.g. an
+// Embase.com dialect) is not double-reported with the wrong consequence.
 // ---------------------------------------------------------------------------
 
 const UNKNOWN_TAG_CONSEQUENCE = {
@@ -574,7 +578,7 @@ function checkBracketTagAllowed(token, dialect, violations) {
   if (token.type !== 'BRACKET_FIELD_TAG') return;
   if (!dialect.fieldTagStyle.includes('bracket')) return; // style rule already fired
   const allowed = dialect.allowedBracketTags ?? [];
-  if (allowed.length === 0) return;
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
 
   const inner = normaliseTag(token.value.slice(1, -1));
   const colon = inner.indexOf(':');
@@ -624,7 +628,7 @@ function checkColonTagAllowed(token, dialect, violations) {
   if (token.type !== 'COLON_FIELD_TAG') return;
   if (!dialect.fieldTagStyle.includes('colon')) return;
   const allowed = dialect.allowedColonTags ?? [];
-  if (allowed.length === 0) return;
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
 
   const labels = token.value.slice(1).toLowerCase().split(',');
   const unknown = labels.filter((l) => !allowed.includes(l));
@@ -643,7 +647,7 @@ function checkAreaTagAllowed(token, dialect, violations) {
   if (token.type !== 'AREA_FIELD_TAG') return;
   if (!dialect.fieldTagStyle.includes('area')) return;
   const allowed = dialect.allowedAreaTags ?? [];
-  if (allowed.length === 0) return;
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
 
   const name = token.value.slice(5, -1); // strip "AREA[" and "]"
   if (allowed.includes(name)) return;
