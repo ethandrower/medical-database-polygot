@@ -18,14 +18,22 @@ export const pubmed = {
 
   // --- Truncation ---
   supportsRightTruncation: true,
-  minTruncationLength: 0, // No documented minimum for PubMed itself
+  // "Terms must begin with at least 4 characters before the first wildcard".
+  // Live: ste*[tiab] is translated as "ste"[Title/Abstract] (* dropped).
+  minTruncationLength: 4,
   supportsLeftTruncation: false,
   supportsInternalWildcard: false,
   supportsSingleCharWildcard: false,
-  supportsTruncationInPhrases: false,
+  // "Phrases can include more than one wildcard: "colo* cancer*"".
+  // Live: "drug elut* stent*"[tiab] = 15,342 hits.
+  supportsTruncationInPhrases: true,
 
   // --- Proximity ---
   supportsPubmedProximity: true,
+  // "t1 t2"[field:~N] works only in these fields. Live: [ab:~3] silently
+  // became an All Fields search; [Title/Abstract:~3] and [Title:~3] work.
+  proximityFields: ['ti', 'tiab', 'ad', 'title', 'title/abstract', 'affiliation'],
+  supportsTildeProximity: false, // "t1 t2"~5 is read as "t1 t2" AND 5[UID]
   supportsNearOperator: false,
   supportsNextOperator: false,
 
@@ -61,11 +69,11 @@ export const pubmed = {
       severity: 'warning',
       suggestion: 'Use AND, OR, NOT in uppercase',
     },
-    TRUNCATION_IN_PHRASE: {
-      id: 'TRUNCATION_IN_PHRASE',
-      message: 'Cannot combine truncation (*) with phrase searching (quotes)',
+    MIN_TRUNCATION_LENGTH: {
+      id: 'MIN_TRUNCATION_LENGTH',
+      message: 'PubMed needs at least 4 characters before the first * — with fewer, PubMed silently ignores the wildcard and searches the stem as a plain word',
       severity: 'error',
-      suggestion: 'Remove the wildcard from inside the quoted phrase, or remove the quotes',
+      suggestion: 'Lengthen the stem to 4 or more characters, or OR together the full words',
     },
     MIXED_BOOLEANS_NO_PARENS: {
       id: 'MIXED_BOOLEANS_NO_PARENS',

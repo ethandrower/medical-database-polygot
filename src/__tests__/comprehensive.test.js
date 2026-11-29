@@ -135,12 +135,28 @@ describe('Conflict Matrix: Truncation and Wildcards', () => {
 
   describe('Right truncation (term*)', () => {
     it('supported by: PubMed, PMC, Cochrane, Europe PMC', () => {
+      // CT.gov moved out of shouldFire: the v2 API accepts * (29 Nov 2026:
+      // stent* = 6,889, sten* = 106), so it gets TRUNCATION_UNDOCUMENTED instead.
       expectRuleForDatabases(
         'transplant*',
         'TRUNCATION_NOT_SUPPORTED',
-        ['google-scholar', 'clinicaltrials'],
-        ['pubmed', 'pmc', 'cochrane', 'europe-pmc']
+        ['google-scholar'],
+        ['pubmed', 'pmc', 'cochrane', 'europe-pmc', 'clinicaltrials']
       );
+    });
+
+    it('ClinicalTrials.gov: accepted but undocumented, warning only', () => {
+      // CT.gov v2 API, 29 Nov 2026: stent* = 6,889 (same as stent), sten* = 106.
+      expectRuleForDatabases(
+        'transplant*',
+        'TRUNCATION_UNDOCUMENTED',
+        ['clinicaltrials'],
+        ['pubmed', 'pmc', 'cochrane', 'europe-pmc', 'google-scholar']
+      );
+      const v = validate('sten*', ['clinicaltrials']).violations.find(v => v.rule === 'TRUNCATION_UNDOCUMENTED');
+      expect(v.severity).toBe('warning');
+      expect(v.message).toMatch(/undocumented/);
+      expect(v.message).toMatch(/may not expand as expected/);
     });
   });
 
@@ -194,9 +210,13 @@ describe('Conflict Matrix: Truncation and Wildcards', () => {
       expect(passResult.violations.find(v => v.rule === 'MIN_TRUNCATION_LENGTH')).toBeUndefined();
     });
 
-    it('PubMed has no minimum truncation length', () => {
+    it('PubMed requires 4 chars — "a*" fails', () => {
+      // PubMed help: "Terms must begin with at least 4 characters before the
+      // first wildcard"; live ste*[tiab] is translated as "ste"[Title/Abstract].
       const result = validate('a*', ['pubmed']);
-      expect(result.violations.find(v => v.rule === 'MIN_TRUNCATION_LENGTH')).toBeUndefined();
+      const v = result.violations.find(v => v.rule === 'MIN_TRUNCATION_LENGTH');
+      expect(v).toBeTruthy();
+      expect(v.severity).toBe('error');
     });
 
     it('Europe PMC has no minimum truncation length', () => {
@@ -206,16 +226,22 @@ describe('Conflict Matrix: Truncation and Wildcards', () => {
   });
 
   describe('Truncation inside phrases', () => {
-    it('PubMed flags wildcard inside quoted phrase', () => {
+    it('PubMed allows wildcards inside quoted phrases', () => {
+      // PubMed help: "Phrases can include more than one wildcard: "colo* cancer*"";
+      // live "drug elut* stent*"[tiab] = 15,342 hits.
       const result = validate('"transplant*"', ['pubmed']);
       const v = result.violations.find(v => v.rule === 'TRUNCATION_IN_PHRASE');
-      expect(v).toBeTruthy();
+      expect(v).toBeUndefined();
     });
 
-    it('PMC flags wildcard inside quoted phrase', () => {
+    it('PMC warns (not errors) on wildcard inside quoted phrase', () => {
+      // PMC guide documents "clinical laboratory test*", but live
+      // "drug elut* stent*"[body] returned 0 hits, so it is a warning.
       const result = validate('"transplant*"', ['pmc']);
       const v = result.violations.find(v => v.rule === 'TRUNCATION_IN_PHRASE');
       expect(v).toBeTruthy();
+      expect(v.severity).toBe('warning');
+      expect(v.message).toMatch(/may return no results/);
     });
 
     it('Cochrane flags wildcard inside quoted phrase (must use NEXT)', () => {
@@ -856,9 +882,11 @@ describe('Database-Specific Invalid Queries', () => {
   });
 
   describe('ClinicalTrials.gov invalid patterns', () => {
-    it('truncation wildcard', () => {
+    it('truncation wildcard (warning: accepted but undocumented)', () => {
+      // CT.gov v2 API, 29 Nov 2026: stent* = 6,889 (same as stent), sten* = 106.
       const result = validate('transplant*', ['clinicaltrials']);
-      expect(result.violations.find(v => v.rule === 'TRUNCATION_NOT_SUPPORTED')).toBeTruthy();
+      expect(result.violations.find(v => v.rule === 'TRUNCATION_NOT_SUPPORTED')).toBeUndefined();
+      expect(result.violations.find(v => v.rule === 'TRUNCATION_UNDOCUMENTED')?.severity).toBe('warning');
     });
 
     it('left truncation', () => {
@@ -985,11 +1013,15 @@ describe('Multi-Database Cross-Validation Scenarios', () => {
     expect(bracketV.databases).toContain('google-scholar');
     expect(bracketV.databases).toContain('europe-pmc');
 
-    // truncation should be flagged for 2 databases
+    // truncation is an error for Google Scholar only; CT.gov accepts * but
+    // it is undocumented (v2 API 29 Nov 2026: stent* = 6,889, sten* = 106),
+    // so CT.gov gets its own warning card.
     const truncV = result.violations.find(v => v.rule === 'TRUNCATION_NOT_SUPPORTED');
     expect(truncV).toBeTruthy();
-    expect(truncV.databases).toContain('google-scholar');
-    expect(truncV.databases).toContain('clinicaltrials');
+    expect(truncV.databases).toEqual(['google-scholar']);
+    const undocV = result.violations.find(v => v.rule === 'TRUNCATION_UNDOCUMENTED');
+    expect(undocV.databases).toEqual(['clinicaltrials']);
+    expect(undocV.severity).toBe('warning');
   });
 
   it('Cochrane query validated against all databases shows conflicts', () => {
