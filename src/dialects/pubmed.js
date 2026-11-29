@@ -6,6 +6,8 @@
  *
  * @type {import('../types/index.d.ts').DialectConfig}
  */
+import { PUBMED_TAGS, PUBMED_NOEXP_TAGS, PUBMED_TAG_HINTS } from './data/ncbi-tags.js';
+
 export const pubmed = {
   id: 'pubmed',
   name: 'PubMed',
@@ -31,12 +33,12 @@ export const pubmed = {
 
   // --- Field Tags ---
   fieldTagStyle: ['bracket'],
-  allowedBracketTags: [
-    'ti', 'tiab', 'ot', 'tw', 'au', '1au', 'lastau', 'fau', 'cn',
-    'mesh', 'majr', 'sh', 'nm', 'pt', 'ta', 'dp', 'edat', 'la',
-    'sb', 'all', 'lid', 'pmid', 'ad', 'gr', 'ir', 'ip', 'vi',
-    'pg', 'pl', 'filter',
-  ],
+  // Verified live against E-utilities (see data/ncbi-tags.js). PubMed ignores
+  // unknown tags and searches All Fields, so anything else is an error.
+  allowedBracketTags: PUBMED_TAGS,
+  noexpTags: PUBMED_NOEXP_TAGS,
+  tagHints: PUBMED_TAG_HINTS,
+  unknownTagBehaviour: 'all-fields',
   allowedColonTags: [],
   allowedAreaTags: [],
   allowedPrefixTags: [],

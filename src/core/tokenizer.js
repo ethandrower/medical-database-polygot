@@ -220,7 +220,9 @@ function matchPrefixFieldTag(q, pos) {
  */
 function matchBracketFieldTag(q, pos) {
   if (q[pos] !== '[') return null;
-  const match = q.slice(pos).match(/^\[([a-zA-Z0-9: ]+)\]/);
+  // Long-form tags contain '/', '-' and '_': [Title/Abstract],
+  // [Body - All Words], [article_property].
+  const match = q.slice(pos).match(/^\[([a-zA-Z0-9:/ _-]+)\]/);
   if (!match) return null;
 
   return {
@@ -242,7 +244,8 @@ function matchBracketFieldTag(q, pos) {
 function matchColonFieldTag(q, pos) {
   if (q[pos] !== ':') return null;
   // Must be preceded by ) or a word character (not start of string with nothing before)
-  if (pos > 0 && q[pos - 1] !== ')' && !/\w/.test(q[pos - 1])) return null;
+  // Also after a wildcard or closing quote: stent*:ti,ab and "heart attack":ti
+  if (pos > 0 && !/[\w)*?"\u201D]/.test(q[pos - 1])) return null;
 
   const match = q.slice(pos).match(/^:([a-zA-Z]+(?:,[a-zA-Z]+)*)/);
   if (!match) return null;

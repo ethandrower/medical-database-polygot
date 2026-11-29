@@ -197,11 +197,24 @@ export interface DialectConfig {
    * 'none' = no field tags supported
    */
   fieldTagStyle: ('bracket' | 'colon' | 'area' | 'prefix' | 'none')[];
-  /** Allowed bracket-style field tags for this database. Lowercase. */
+  /**
+   * Allowed bracket-style field tags for this database, enforced by the
+   * UNKNOWN_FIELD_TAG rule. Lowercase, single-spaced; long forms such as
+   * 'title/abstract' included. Compared case- and whitespace-insensitively.
+   */
   allowedBracketTags: string[];
-  /** Allowed colon-style field codes for this database. Lowercase. */
+  /** Bracket tags that accept the :noexp modifier (UNKNOWN_TAG_MODIFIER otherwise). */
+  noexpTags?: string[];
+  /** Replacement hints for commonly mistyped tags, keyed by the unknown tag. */
+  tagHints?: Record<string, string>;
+  /**
+   * What the real database does with an unknown field tag. Drives the
+   * UNKNOWN_FIELD_TAG message and severity ('unverified' = warning).
+   */
+  unknownTagBehaviour?: 'all-fields' | 'rejected' | 'unverified';
+  /** Allowed colon-style field codes for this database. Lowercase; combinable with commas. */
   allowedColonTags: string[];
-  /** Allowed AREA[] field names for ClinicalTrials.gov. Mixed case as-is. */
+  /** Allowed AREA[] field names for ClinicalTrials.gov. Case-sensitive, as the API is. */
   allowedAreaTags: string[];
   /** Allowed prefix-style tags (FIELD: or operator:) for this database. */
   allowedPrefixTags: string[];

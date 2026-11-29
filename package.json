@@ -15,7 +15,9 @@
     "test": "node --experimental-vm-modules node_modules/.bin/vitest run",
     "test:watch": "node --experimental-vm-modules node_modules/.bin/vitest",
     "build:docs": "node scripts/build-docs.js",
-    "test:live": "node live/run.js"
+    "test:live": "node live/run.js",
+    "verify:ncbi-tags": "node live/verify-ncbi-tags.js",
+    "update:ctgov-areas": "node scripts/update-ctgov-areas.mjs"
   },
   "keywords": ["pubmed", "embase", "cochrane", "search-syntax", "medical", "validation"],
   "author": "CiteMed",

@@ -16,6 +16,8 @@
  *
  * @type {import('../types/index.d.ts').DialectConfig}
  */
+import { CTGOV_SEARCH_AREAS, CTGOV_FIELD_AREAS } from './data/ctgov-areas.js';
+
 export const clinicaltrials = {
   id: 'clinicaltrials',
   name: 'ClinicalTrials.gov',
@@ -43,16 +45,11 @@ export const clinicaltrials = {
   fieldTagStyle: ['area'],
   allowedBracketTags: [],
   allowedColonTags: [],
-  allowedAreaTags: [
-    // Composite search areas
-    'BasicSearch', 'ConditionSearch', 'InterventionSearch', 'OutcomeSearch',
-    'TitleSearch', 'LocationSearch',
-    // Field-level areas
-    'OverallStatus', 'StudyType', 'Phase', 'DesignAllocation',
-    'StartDate', 'CompletionDate', 'LastUpdatePostDate', 'ResultsFirstPostDate',
-    'LeadSponsorName', 'CollaboratorSearch',
-    'AgeRange', 'Sex', 'HealthyVolunteers', 'NCTId',
-  ],
+  // Generated from the API v2 metadata (data/ctgov-areas.js). CT.gov rejects
+  // the whole query for an unknown area, so anything else is an error.
+  // AgeRange and CollaboratorSearch were listed here before and do not exist.
+  allowedAreaTags: [...CTGOV_SEARCH_AREAS, ...CTGOV_FIELD_AREAS],
+  unknownTagBehaviour: 'rejected',
   allowedPrefixTags: [],
 
   // --- Phrases ---
