@@ -35,7 +35,10 @@ export function validatePhase2(tokens, query, dialects) {
   const violationMap = new Map();
 
   for (const dialect of dialects) {
-    const dbViolations = checkDialect(tokens, query, dialect);
+    // A dialect may bring its own rule set (Ovid, Embase.com); the rest use the shared rules.
+    const dbViolations = typeof dialect.check === 'function'
+      ? dialect.check(tokens, query, dialect)
+      : checkDialect(tokens, query, dialect);
     for (const v of dbViolations) {
       const key = `${v.rule}::${v.start}::${v.end}`;
       const existing = violationMap.get(key);
@@ -561,5 +564,8 @@ function checkMixedBooleansWithoutParens(tokens, dialect, violations) {
     });
   }
 }
+
+/** The shared rule set, for dialects whose own `check` builds on it. */
+export const checkSharedRules = checkDialect;
 
 export default validatePhase2;
