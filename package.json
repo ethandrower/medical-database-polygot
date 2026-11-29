@@ -18,7 +18,7 @@
   },
   "keywords": ["pubmed", "embase", "cochrane", "search-syntax", "medical", "validation"],
   "author": "CiteMed",
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-MIT",
   "devDependencies": {
     "vitest": "^3.0.0"
   }
