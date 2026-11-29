@@ -29,7 +29,9 @@ async function getJson(url, params) {
     try {
       const res = await fetch(u, { headers: { 'User-Agent': USER_AGENT } });
       const text = await res.text();
-      if (res.status >= 500) {
+      // 5xx = transient server error; 429 = rate limited (NCBI does this
+      // when a long run bursts past 3 requests/second).
+      if (res.status >= 500 || res.status === 429) {
         lastError = { status: res.status, body: text.slice(0, 300) };
         await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
         continue;
