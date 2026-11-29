@@ -260,6 +260,8 @@ medical-search-polygot/
 
 ---
 
-## License
+## Licence
 
-UNLICENSED — Internal CiteMed use only.
+Fair source, under the [Functional Source License 1.1, MIT Future License](LICENSE.md) (FSL-1.1-MIT).
+You are free to use, modify and self-host it. You may not use it to build a competing commercial product or service.
+Each release converts to MIT two years after it is published.
