@@ -7,6 +7,7 @@
  * Handles all syntax patterns from the Confluence "Search Term Syntax And Errors" doc:
  *   - PubMed bracket tags:  cancer[ti], cancer[tiab], "gene therapy"[mesh]
  *   - Cochrane colon tags:  (cancer):ti,ab,kw
+ *   - Cochrane MeSH:        [mh Stents], [mh ^"Drug-Eluting Stents"/AE]
  *   - ClinicalTrials.gov:  AREA[TitleSearch]cancer, RANGE[01/01/2022, MAX]
  *   - Europe PMC prefix:   TITLE:"gene therapy", ABSTRACT:cancer
  *   - Google Scholar ops:   intitle:cancer, author:"Smith", source:"Nature"
@@ -211,6 +212,37 @@ function matchPrefixFieldTag(q, pos) {
 }
 
 /**
+ * Cochrane Search Manager MeSH: `[mh` + whitespace + optional `^` (do not
+ * explode) + a single-word or double-quoted descriptor + optional
+ * `/QUALIFIER` or `/Q1,Q2` + `]`. The mandatory whitespace and descriptor keep
+ * PubMed tags such as [mh], [mh:noexp] and [MeSH Terms] out of this matcher.
+ */
+const COCHRANE_MESH_RE =
+  /^\[mh\s+\^?(?:"[^"\]]+"|[^\s"\]\/^]+)(?:\/[a-z]+(?:\s*,\s*[a-z]+)*)?\s*\]/i;
+
+/**
+ * Match Cochrane Search Manager MeSH syntax:
+ *   [mh Stents], [mh ^Stents], [mh "Drug-Eluting Stents"],
+ *   [mh ^"Drug-Eluting Stents"], [mh Stents/AE], [mh Stents/AE,CO]
+ * Must run before matchBracketFieldTag.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchCochraneMesh(q, pos) {
+  if (q[pos] !== '[') return null;
+  const match = q.slice(pos).match(COCHRANE_MESH_RE);
+  if (!match) return null;
+  return {
+    type: 'COCHRANE_MESH',
+    value: match[0],
+    start: pos,
+    end: pos + match[0].length,
+  };
+}
+
+/**
  * Match bracket-style field tags: [ti], [tiab], [mesh], [MeSH Terms], etc.
  * PubMed/PMC syntax.
  *
@@ -391,6 +423,7 @@ const MATCHERS = [
   matchHistoryRef,     // #1, #2
   matchMinusPrefix,    // -term
   matchParen,          // ( )
+  matchCochraneMesh,   // [mh Term] Cochrane MeSH (must be before bracket tag)
   matchBracketFieldTag, // [tag] (after paren so we don't confuse [ with ()
   matchColonFieldTag,  // :ti, :ab (after other matchers)
   matchTerm,           // Plain terms and wildcards (catch-all for word-like things)

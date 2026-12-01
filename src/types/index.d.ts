@@ -21,6 +21,7 @@ export type TokenType =
   | 'PAREN_OPEN'
   | 'PAREN_CLOSE'
   | 'BRACKET_FIELD_TAG'    // PubMed-style [tag]
+  | 'COCHRANE_MESH'        // Cochrane MeSH [mh Term], [mh ^"Multi Word"/AE]
   | 'DOT_FIELD_TAG'        // (unused placeholder — Cochrane uses colon syntax)
   | 'COLON_FIELD_TAG'      // Cochrane :ti, :ab, :kw
   | 'AREA_FIELD_TAG'       // ClinicalTrials.gov AREA[Field]
@@ -217,6 +218,11 @@ export interface DialectConfig {
   // --- MeSH ---
   /** Whether MeSH field tags ([mesh], [majr]) are supported. */
   supportsMesh: boolean;
+  /**
+   * Whether Cochrane Search Manager MeSH syntax ([mh Term], [mh ^"Term"/AE])
+   * is recognised. Only Cochrane. Omitted = false.
+   */
+  supportsCochraneMeshSyntax?: boolean;
 
   // --- Query Limits ---
   /** Maximum query length in characters. 0 = no limit. */

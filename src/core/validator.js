@@ -44,6 +44,8 @@ export function validatePhase2(tokens, query, dialects) {
         if (!existing.databases.includes(dialect.id)) {
           existing.databases.push(dialect.id);
         }
+        // Keep a dialect-specific suggestion even if an earlier dialect had none
+        if (!existing.suggestion && v.suggestion) existing.suggestion = v.suggestion;
       } else {
         violationMap.set(key, { ...v, databases: [dialect.id] });
       }
@@ -81,7 +83,8 @@ function checkDialect(tokens, query, dialect) {
     checkTruncationInPhrase(token, tokens, i, dialect, violations);
 
     // --- Field tag checks ---
-    checkBracketFieldTag(token, dialect, violations);
+    checkBracketFieldTag(token, tokens, i, dialect, violations);
+    checkCochraneMesh(token, dialect, violations);
     checkColonFieldTag(token, dialect, violations);
     checkAreaFieldTag(token, dialect, violations);
     checkPrefixFieldTag(token, dialect, violations);
@@ -283,17 +286,67 @@ function checkTruncationInPhrase(token, tokens, index, dialect, violations) {
  * Rule: BRACKET_FIELD_TAG_NOT_SUPPORTED
  * PubMed [field] syntax not recognized by Cochrane, CT.gov, Google Scholar, Europe PMC.
  */
-function checkBracketFieldTag(token, dialect, violations) {
+function checkBracketFieldTag(token, tokens, index, dialect, violations) {
   if (token.type !== 'BRACKET_FIELD_TAG') return;
   if (dialect.fieldTagStyle.includes('bracket')) return;
 
-  violations.push({
+  /** @type {Violation} */
+  const violation = {
     rule: 'BRACKET_FIELD_TAG_NOT_SUPPORTED',
     message: `PubMed field tag syntax ${token.value} is not recognized`,
     severity: 'error',
     databases: [],
     start: token.start,
     end: token.end,
+  };
+
+  // PubMed "Term"[mh] in Cochrane: point at Cochrane's own MeSH syntax.
+  const tag = token.value.slice(1, -1).toLowerCase();
+  const meshTag = tag.match(/^(?:mh|mesh|mesh terms)(:noexp)?$/);
+  if (dialect.supportsCochraneMeshSyntax && meshTag) {
+    const prev = index > 0 ? tokens[index - 1] : null;
+    const adjacent = prev && prev.end === token.start &&
+      (prev.type === 'PHRASE' || prev.type === 'TERM');
+    const descriptor = adjacent ? prev.value.replace(/^["\u201C\u201D]|["\u201C\u201D]$/g, '') : 'Term';
+    const caret = meshTag[1] ? '^' : '';
+    violation.suggestion =
+      `In Cochrane, put the MeSH descriptor inside square brackets: [mh ${caret}"${descriptor}"]`;
+  }
+
+  violations.push(violation);
+}
+
+/**
+ * Rule: COCHRANE_MESH_NOT_SUPPORTED
+ * Cochrane Search Manager MeSH syntax [mh Term] / [mh ^"Term"/AE] is
+ * Cochrane-only. The suggestion names every database's equivalent so it stays
+ * correct when the violation is merged across databases.
+ */
+function checkCochraneMesh(token, dialect, violations) {
+  if (token.type !== 'COCHRANE_MESH') return;
+  if (dialect.supportsCochraneMeshSyntax) return;
+
+  const inner = token.value.slice(1, -1).replace(/^mh\s+/i, '').trim();
+  const noExplode = inner.startsWith('^');
+  const body = noExplode ? inner.slice(1) : inner;
+  const descriptor = body.startsWith('"')
+    ? body.slice(1, body.indexOf('"', 1))
+    : body.split('/')[0];
+  const hasQualifier = body.slice(body.startsWith('"') ? body.indexOf('"', 1) + 1 : 0).includes('/');
+
+  violations.push({
+    rule: 'COCHRANE_MESH_NOT_SUPPORTED',
+    message: `${token.value} is Cochrane Library MeSH syntax and is not recognized here`,
+    severity: 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+    suggestion:
+      `PubMed/PMC: "${descriptor}"[${noExplode ? 'mh:noexp' : 'mh'}]; ` +
+      `Europe PMC: MESH:"${descriptor}"; ` +
+      'Embase: use the Emtree term instead; ' +
+      'Google Scholar and ClinicalTrials.gov have no MeSH field, search the term as free text' +
+      (hasQualifier ? '. Add the subheading in each database\'s own syntax' : ''),
   });
 }
 

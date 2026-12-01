@@ -29,7 +29,9 @@
  */
 
 import { baseline } from './baseline.js';
+import { cochraneMesh } from './cochrane-mesh.js';
 
 export const cases = [
   ...baseline,
+  ...cochraneMesh,
 ];
