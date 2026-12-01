@@ -42,14 +42,13 @@ export const cochrane = {
   // --- Field Tags ---
   fieldTagStyle: ['colon'],
   allowedBracketTags: [],
-  allowedColonTags: [
-    'ti',       // Title
-    'ab',       // Abstract
-    'kw',       // Keywords
-    'ti,ab',    // Title and Abstract
-    'ti,ab,kw', // Title, Abstract, and Keywords
-    'crg',      // Cochrane Review Group
-  ],
+  // Field labels, combinable with commas in any order (:ti,ab,kw).
+  // :ti, :ab, :kw and comma combinations are confirmed by Cochrane's Search
+  // Manager help. UNVERIFIED: :au, :so, :pt, :doi, :an, :crg; Cochrane's field
+  // guide PDF blocks automated fetches. Unknown labels are a warning, not an
+  // error, until the full list is confirmed.
+  allowedColonTags: ['ti', 'ab', 'kw', 'au', 'so', 'pt', 'doi', 'an', 'crg'],
+  unknownTagBehaviour: 'unverified',
   allowedAreaTags: [],
   allowedPrefixTags: [],
 

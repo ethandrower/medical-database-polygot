@@ -82,8 +82,11 @@ function checkDialect(tokens, query, dialect) {
 
     // --- Field tag checks ---
     checkBracketFieldTag(token, dialect, violations);
+    checkBracketTagAllowed(token, dialect, violations);
     checkColonFieldTag(token, dialect, violations);
+    checkColonTagAllowed(token, dialect, violations);
     checkAreaFieldTag(token, dialect, violations);
+    checkAreaTagAllowed(token, dialect, violations);
     checkPrefixFieldTag(token, dialect, violations);
     checkMeshTag(token, dialect, violations);
 
@@ -331,6 +334,154 @@ function checkAreaFieldTag(token, dialect, violations) {
     start: token.start,
     end: token.end,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Field tag allow-lists (rule UNKNOWN_FIELD_TAG)
+//
+// Each dialect lists the tags the real database recognises. What happens to
+// an unknown tag depends on the database (dialect.unknownTagBehaviour):
+//   'all-fields' (PubMed, PMC): silently ignored, term searched in All Fields
+//   'rejected'   (ClinicalTrials.gov): the whole query fails
+//   'unverified' (Cochrane): our list is not confirmed yet, so only warn
+//
+// The check is opt-in: it runs only for dialects that declare
+// unknownTagBehaviour, so a dialect with its own field-code rules (e.g. an
+// Embase.com dialect) is not double-reported with the wrong consequence.
+// ---------------------------------------------------------------------------
+
+const UNKNOWN_TAG_CONSEQUENCE = {
+  'all-fields': 'the database ignores unknown tags and searches the term in All Fields, so the search silently loses its focus',
+  rejected: 'the database rejects the whole query',
+  unverified: 'it is not in the documented list of field labels; check it in the database before running the search',
+};
+
+/** Normalise a tag for comparison: lowercase, single spaces, trimmed. */
+function normaliseTag(tag) {
+  return tag.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Levenshtein distance, small inputs only. */
+function editDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+
+/** Closest allowed tag within 1 edit (short tags) or 2 edits, or null. */
+function nearestTag(tag, allowed) {
+  // Short tags are all within 2 edits of each other, so demand a closer match.
+  const maxDist = tag.length <= 3 ? 1 : 2;
+  let best = null;
+  let bestDist = maxDist + 1;
+  for (const candidate of allowed) {
+    const d = editDistance(tag, candidate.toLowerCase());
+    if (d < bestDist) {
+      best = candidate;
+      bestDist = d;
+    }
+  }
+  return best;
+}
+
+function unknownTagViolation(token, dialect, shown, suggestion) {
+  const behaviour = dialect.unknownTagBehaviour ?? 'all-fields';
+  return {
+    rule: 'UNKNOWN_FIELD_TAG',
+    message: `${shown} is not a recognised field tag: ${UNKNOWN_TAG_CONSEQUENCE[behaviour]}`,
+    severity: behaviour === 'unverified' ? 'warning' : 'error',
+    databases: [],
+    start: token.start,
+    end: token.end,
+    ...(suggestion ? { suggestion } : {}),
+  };
+}
+
+/**
+ * Bracket tags ([tiab], [MeSH Terms], [mh:noexp]) must be in the dialect's
+ * allow-list; the only modifier allowed is :noexp, on the tags that take it.
+ */
+function checkBracketTagAllowed(token, dialect, violations) {
+  if (token.type !== 'BRACKET_FIELD_TAG') return;
+  if (!dialect.fieldTagStyle.includes('bracket')) return; // style rule already fired
+  const allowed = dialect.allowedBracketTags ?? [];
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
+
+  const inner = normaliseTag(token.value.slice(1, -1));
+  const colon = inner.indexOf(':');
+  const base = colon === -1 ? inner : inner.slice(0, colon).trim();
+  const modifier = colon === -1 ? null : inner.slice(colon + 1).trim();
+
+  if (!allowed.includes(base)) {
+    const hint = dialect.tagHints?.[base];
+    const near = hint ? null : nearestTag(base, allowed);
+    const suggestion = hint ? `Use ${hint}` : near ? `Did you mean [${near}]?` : undefined;
+    violations.push(unknownTagViolation(token, dialect, token.value, suggestion));
+    return;
+  }
+
+  if (modifier !== null) {
+    const noexp = dialect.noexpTags ?? [];
+    if (modifier !== 'noexp' || !noexp.includes(base)) {
+      violations.push({
+        rule: 'UNKNOWN_TAG_MODIFIER',
+        message: modifier === 'noexp'
+          ? `[${base}] does not take :noexp; only MeSH and publication type tags can be searched without explosion`
+          : `":${modifier}" is not a valid modifier for [${base}]; the only tag modifier is :noexp`,
+        severity: 'error',
+        databases: [],
+        start: token.start,
+        end: token.end,
+        suggestion: `Use [${base}]`,
+      });
+    }
+  }
+}
+
+/** Cochrane colon labels (:ti,ab,kw): every comma-separated label must be known. */
+function checkColonTagAllowed(token, dialect, violations) {
+  if (token.type !== 'COLON_FIELD_TAG') return;
+  if (!dialect.fieldTagStyle.includes('colon')) return;
+  const allowed = dialect.allowedColonTags ?? [];
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
+
+  const labels = token.value.slice(1).toLowerCase().split(',');
+  const unknown = labels.filter((l) => !allowed.includes(l));
+  if (unknown.length === 0) return;
+  const near = unknown.map((u) => nearestTag(u, allowed)).filter(Boolean);
+  violations.push(unknownTagViolation(
+    token,
+    dialect,
+    `:${unknown.join(',')}`,
+    near.length ? `Did you mean :${near.join(',')}?` : `Known labels: ${allowed.map((a) => `:${a}`).join(' ')}`,
+  ));
+}
+
+/** ClinicalTrials.gov AREA[Name]: the name must be a real search area or field (case-sensitive). */
+function checkAreaTagAllowed(token, dialect, violations) {
+  if (token.type !== 'AREA_FIELD_TAG') return;
+  if (!dialect.fieldTagStyle.includes('area')) return;
+  const allowed = dialect.allowedAreaTags ?? [];
+  if (allowed.length === 0 || !dialect.unknownTagBehaviour) return; // opt-in per dialect
+
+  const name = token.value.slice(5, -1); // strip "AREA[" and "]"
+  if (allowed.includes(name)) return;
+  const caseMatch = allowed.find((a) => a.toLowerCase() === name.toLowerCase());
+  const near = caseMatch ?? nearestTag(name, allowed);
+  violations.push(unknownTagViolation(
+    token,
+    dialect,
+    token.value,
+    near ? `Did you mean AREA[${near}]?` : undefined,
+  ));
 }
 
 /**

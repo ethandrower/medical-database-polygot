@@ -11,6 +11,8 @@
  *
  * @type {import('../types/index.d.ts').DialectConfig}
  */
+import { PMC_TAGS, PMC_NOEXP_TAGS, PMC_TAG_HINTS } from './data/ncbi-tags.js';
+
 export const pmc = {
   id: 'pmc',
   name: 'PubMed Central',
@@ -36,15 +38,14 @@ export const pmc = {
 
   // --- Field Tags ---
   fieldTagStyle: ['bracket'],
-  allowedBracketTags: [
-    // All standard PubMed tags work in PMC
-    'ti', 'tiab', 'ot', 'tw', 'au', '1au', 'lastau', 'fau', 'cn',
-    'mesh', 'majr', 'sh', 'nm', 'pt', 'ta', 'dp', 'edat', 'la',
-    'sb', 'all', 'lid', 'pmid', 'ad', 'gr', 'ir', 'ip', 'vi',
-    'pg', 'pl', 'filter',
-    // PMC-specific additional fields
-    'collection', 'funder', 'license', 'article_property',
-  ],
+  // Verified live against E-utilities (see data/ncbi-tags.js). PMC ignores
+  // unknown tags and searches All Fields, so anything else is an error.
+  // PMC's tags differ from PubMed's: no [pt], [ot] or [ab]; adds the
+  // full-text section fields [body], [meth], [capt], [refr], [sect], ...
+  allowedBracketTags: PMC_TAGS,
+  noexpTags: PMC_NOEXP_TAGS,
+  tagHints: PMC_TAG_HINTS,
+  unknownTagBehaviour: 'all-fields',
   allowedColonTags: [],
   allowedAreaTags: [],
   allowedPrefixTags: [],

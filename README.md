@@ -280,3 +280,16 @@ Every rule here describes how a real database behaves, and databases change.
 A failing probe means the database changed; a failing validator check means
 the rule is wrong. Cochrane, Ovid, Embase.com and Google Scholar have no
 public API, so their cases cite documentation instead of probing.
+
+### Field Tag Allow-Lists
+
+Every field tag is checked against the database's real list (rule `UNKNOWN_FIELD_TAG`):
+
+- **PubMed and PMC** (`src/dialects/data/ncbi-tags.js`): verified live against E-utilities.
+  Both databases silently ignore an unknown tag and search All Fields, so a typo quietly
+  broadens the search. Re-check the whole list with `npm run verify:ncbi-tags`.
+- **ClinicalTrials.gov** (`src/dialects/data/ctgov-areas.js`): generated from the API v2
+  metadata with `npm run update:ctgov-areas`. Unknown areas make the API reject the query.
+  Area names are case-sensitive.
+- **Cochrane**: `:ti`, `:ab`, `:kw` and comma combinations are documented; the other
+  labels are not yet confirmed, so unknown labels are a warning.
