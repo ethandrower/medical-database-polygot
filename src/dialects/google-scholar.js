@@ -46,7 +46,11 @@ export const googleScholar = {
   allowedBracketTags: [],
   allowedColonTags: [],
   allowedAreaTags: [],
-  allowedPrefixTags: ['intitle', 'author', 'source'],
+  // allintitle: and author: are on Google Scholar's help page. intitle:,
+  // intext:, allintext: and source: are Google search operators Scholar
+  // accepts (UNVERIFIED against an official Scholar page). Scholar searches
+  // full text by default; intext:/allintext: make that explicit.
+  allowedPrefixTags: ['intitle', 'allintitle', 'intext', 'allintext', 'author', 'source'],
 
   // --- Phrases ---
   requiresStraightQuotes: false,

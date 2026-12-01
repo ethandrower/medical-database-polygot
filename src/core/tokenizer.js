@@ -21,23 +21,27 @@
  * @module tokenizer
  */
 
+import { EPMC_FIELDS } from '../dialects/data/epmc-fields.js';
+
 /** @typedef {import('../types/index.d.ts').Token} Token */
 /** @typedef {import('../types/index.d.ts').TokenType} TokenType */
 
 /**
- * Known Europe PMC prefix field tags (uppercase).
+ * Europe PMC searchable fields (generated from its /fields endpoint).
  * Used to distinguish FIELD:value from a plain term containing a colon.
  */
-const EPMC_PREFIX_TAGS = new Set([
-  'TITLE', 'ABSTRACT', 'AUTH', 'AUTH_FIRST', 'AUTHORID', 'JOURNAL',
-  'ISSN', 'DOI', 'EXT_ID', 'PMCID', 'SRC', 'PUB_YEAR', 'FIRST_PDATE',
-  'PUB_TYPE', 'GRANT_ID', 'GRANT_AGENCY', 'KW', 'LANG',
-]);
+const EPMC_FIELD_SET = new Set(EPMC_FIELDS);
+
+/**
+ * Cochrane field labels, used to keep term:ti,ab from being read as a
+ * Europe PMC FIELD: prefix.
+ */
+const COCHRANE_LABELS = new Set(['ti', 'ab', 'kw', 'au', 'so', 'pt', 'doi', 'an', 'crg']);
 
 /**
  * Google Scholar prefix operators.
  */
-const SCHOLAR_PREFIX_OPS = new Set(['intitle', 'author', 'source']);
+const SCHOLAR_PREFIX_OPS = new Set(['intitle', 'allintitle', 'intext', 'allintext', 'author', 'source']);
 
 /**
  * Known ClinicalTrials.gov AREA field names (case-sensitive).
@@ -185,29 +189,45 @@ function matchRange(q, pos) {
  * @returns {Token | null}
  */
 function matchPrefixFieldTag(q, pos) {
-  // Europe PMC style: UPPERCASE_TAG:
-  const epmcMatch = q.slice(pos).match(/^([A-Z][A-Z_]+):/);
-  if (epmcMatch && EPMC_PREFIX_TAGS.has(epmcMatch[1])) {
-    return {
-      type: 'PREFIX_FIELD_TAG',
-      value: epmcMatch[0],
-      start: pos,
-      end: pos + epmcMatch[0].length,
-    };
+  const m = q.slice(pos).match(/^([A-Za-z][A-Za-z0-9_]*):/);
+  if (!m) return null;
+  const name = m[1];
+  const token = { type: 'PREFIX_FIELD_TAG', value: m[0], start: pos, end: pos + m[0].length };
+
+  // Google Scholar operators are lowercase and exact.
+  if (SCHOLAR_PREFIX_OPS.has(name)) return token;
+
+  // term:ti,ab is a Cochrane label after a term, not a FIELD: prefix.
+  // Checked first so a lowercase word that happens to be a Europe PMC field
+  // name (case:ti, body:ab) still reads as Cochrane.
+  const after = q.slice(pos + m[0].length);
+  const labels = after.match(/^([a-z]+(?:,[a-z]+)*)(?=$|[\s)])/);
+  const isUpper = /^[A-Z][A-Z0-9_]+$/.test(name);
+  if (labels && labels[1].split(',').every((l) => COCHRANE_LABELS.has(l))) {
+    if (!(isUpper && EPMC_FIELD_SET.has(name))) return null;
   }
 
-  // Google Scholar style: intitle:, author:, source:
-  const scholarMatch = q.slice(pos).match(/^(intitle|author|source):/);
-  if (scholarMatch) {
-    return {
-      type: 'PREFIX_FIELD_TAG',
-      value: scholarMatch[0],
-      start: pos,
-      end: pos + scholarMatch[0].length,
-    };
-  }
+  // Europe PMC: field names are case-insensitive (live: body:stent ==
+  // BODY:stent). Any all-caps NAME: is treated as a field so the validator
+  // can report unknown ones; lowercase only when it is a real field.
+  if (isUpper || EPMC_FIELD_SET.has(name.toUpperCase())) return token;
 
   return null;
+}
+
+/**
+ * Match a Lucene range value: [2020-01-01 TO 2024-12-31], [2018 TO 2020].
+ * Europe PMC uses these after a date field (FIRST_PDATE:[... TO ...]).
+ * Must run before the bracket field tag matcher.
+ *
+ * @param {string} q
+ * @param {number} pos
+ * @returns {Token | null}
+ */
+function matchLuceneRange(q, pos) {
+  const m = q.slice(pos).match(/^\[[^\[\]]*\sTO\s[^\[\]]*\]/);
+  if (!m) return null;
+  return { type: 'RANGE', value: m[0], start: pos, end: pos + m[0].length };
 }
 
 /**
@@ -389,6 +409,7 @@ const MATCHERS = [
   matchPhrase,         // "..." phrases (must be before term to capture quoted strings)
   matchAreaTag,        // AREA[Field] (must be before term to not consume "AREA" as term)
   matchRange,          // RANGE[...] (must be before bracket tag)
+  matchLuceneRange,    // [x TO y] Europe PMC ranges (must be before bracket tag)
   matchPrefixFieldTag, // FIELD: or intitle: (must be before term)
   matchOperator,       // AND, OR, NOT, NEAR, NEAR/N, NEXT (must be before term)
   matchHistoryRef,     // #1, #2

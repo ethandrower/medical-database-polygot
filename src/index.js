@@ -93,3 +93,4 @@ export { tokenize } from './core/tokenizer.js';
 export { parse } from './core/parser.js';
 export { validatePhase2 } from './core/validator.js';
 export { dialects, getDialect, getAvailableDialects } from './dialects/index.js';
+export { FULL_TEXT_FIELDS, NO_FULL_TEXT, getFullTextFields } from './fulltext.js';

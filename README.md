@@ -293,3 +293,22 @@ Every field tag is checked against the database's real list (rule `UNKNOWN_FIELD
   Area names are case-sensitive.
 - **Cochrane**: `:ti`, `:ab`, `:kw` and comma combinations are documented; the other
   labels are not yet confirmed, so unknown labels are a warning.
+
+### Full-Text Searching
+
+`getFullTextFields(dbId)` lists the fields that search beyond title and abstract,
+for UIs that offer body or full-text tagging:
+
+- **PMC:** `[body]`, `[meth]`, `[capt]`, `[refr]`, `[sect]`, `[ack]`, `[das]`, `[cois]`,
+  proximity in the body (`"a b"[body:~5]`) and `"open access"[filter]`.
+- **Europe PMC:** `BODY:`, `INTRO:`, `METHODS:`, `RESULTS:`, `DISCUSS:`, `CONCL:`, `CASE:`,
+  `FIG:`, `TABLE:`, `REF:`, `SUPPL:` and more, plus `HAS_FT:Y` and `OPEN_ACCESS:Y`.
+  Field names are case-insensitive. The list is generated from the live `/fields`
+  endpoint (`npm run update:epmc-fields`).
+- **Google Scholar:** full text by default; `intext:` and `allintext:`.
+- **PubMed, ClinicalTrials.gov, Embase:** no full text. PubMed full-text tags get a
+  suggestion to run the term in PMC or Europe PMC instead.
+
+Traps the validator catches: an unknown Europe PMC field silently returns 0 results,
+`HAS_FT:yes` returns 0 (only `Y`/`N` work), and `[tw]` in PMC searches the full text
+rather than title and abstract.

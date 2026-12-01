@@ -187,6 +187,10 @@ function checkOperatorPlacement(tokens, errors) {
   const termLike = new Set([
     'TERM', 'PHRASE', 'WILDCARD_RIGHT', 'WILDCARD_LEFT',
     'WILDCARD_INTERNAL', 'WILDCARD_SINGLE', 'HISTORY_REF', 'PROXIMITY',
+    // A range is the value of a field (FIRST_PDATE:[a TO b],
+    // AREA[StartDate]RANGE[a, b]), so it is an operand: "x AND <range>"
+    // is complete.
+    'RANGE',
   ]);
 
   // Filter out field tags for adjacency checking (they attach to a preceding term)
@@ -194,8 +198,7 @@ function checkOperatorPlacement(tokens, errors) {
     t.type !== 'BRACKET_FIELD_TAG' &&
     t.type !== 'COLON_FIELD_TAG' &&
     t.type !== 'AREA_FIELD_TAG' &&
-    t.type !== 'PREFIX_FIELD_TAG' &&
-    t.type !== 'RANGE'
+    t.type !== 'PREFIX_FIELD_TAG'
   );
 
   for (let i = 0; i < significant.length; i++) {

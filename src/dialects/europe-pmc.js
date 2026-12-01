@@ -17,6 +17,8 @@
  *
  * @type {import('../types/index.d.ts').DialectConfig}
  */
+import { EPMC_FIELDS } from './data/epmc-fields.js';
+
 export const europePmc = {
   id: 'europe-pmc',
   name: 'Europe PMC',
@@ -45,12 +47,13 @@ export const europePmc = {
   allowedBracketTags: [],
   allowedColonTags: [],
   allowedAreaTags: [],
-  allowedPrefixTags: [
-    'TITLE', 'ABSTRACT', 'AUTH', 'AUTH_FIRST', 'AUTHORID',
-    'JOURNAL', 'ISSN', 'DOI', 'EXT_ID', 'PMCID', 'SRC',
-    'PUB_YEAR', 'FIRST_PDATE', 'PUB_TYPE', 'GRANT_ID',
-    'GRANT_AGENCY', 'KW', 'LANG',
-  ],
+  // Generated from the live /fields endpoint (data/epmc-fields.js), including
+  // the full-text section fields BODY, INTRO, METHODS, RESULTS, DISCUSS,
+  // CONCL, CASE, FIG, TABLE, REF, SUPPL, ... Names are case-insensitive.
+  // An unknown field silently returns 0 results (live: BOGUSFIELD:stent).
+  allowedPrefixTags: EPMC_FIELDS,
+  unknownTagBehaviour: 'zero-results',
+  supportsLuceneRanges: true, // FIRST_PDATE:[2020-01-01 TO 2024-12-31]
 
   // --- Phrases ---
   requiresStraightQuotes: false,

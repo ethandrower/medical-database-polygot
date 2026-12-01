@@ -60,6 +60,10 @@ export const PUBMED_TAG_HINTS = {
   pubdate: '[dp]',
   kw: '[ot] (author keywords)',
   keyword: '[ot] (author keywords)',
+  // PMC full-text fields: PubMed indexes citations only, never article text.
+  ...Object.fromEntries(['body', 'meth', 'capt', 'refr', 'refa', 'sect', 'ack', 'das', 'body - all words', 'methods', 'figure/table caption', 'reference', 'section title'].map(
+    (t) => [t, `[tiab] here; PubMed has no full text. To search the article text, run this term in PMC ([${t}]) or Europe PMC (BODY:)`],
+  )),
 };
 
 export const PMC_TAG_HINTS = {
