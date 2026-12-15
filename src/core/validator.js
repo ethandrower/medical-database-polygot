@@ -421,7 +421,14 @@ function checkBracketFieldTag(token, tokens, index, dialect, violations) {
     const prev = index > 0 ? tokens[index - 1] : null;
     const adjacent = prev && prev.end === token.start &&
       (prev.type === 'PHRASE' || prev.type === 'TERM');
-    const descriptor = adjacent ? prev.value.replace(/^["\u201C\u201D]|["\u201C\u201D]$/g, '') : 'Term';
+    let descriptor = adjacent ? prev.value.replace(/^["\u201C\u201D]|["\u201C\u201D]$/g, '') : 'Term';
+    // PubMed reads every unquoted word before the tag as one heading:
+    // hip arthroplasty[mh] is the heading "hip arthroplasty".
+    if (adjacent && prev.type === 'TERM') {
+      for (let i = index - 2; i >= 0 && tokens[i].type === 'TERM'; i--) {
+        descriptor = `${tokens[i].value} ${descriptor}`;
+      }
+    }
     const caret = meshTag[1] ? '^' : '';
     violation.suggestion =
       `In Cochrane, put the MeSH descriptor inside square brackets: [mh ${caret}"${descriptor}"]`;

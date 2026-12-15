@@ -28,6 +28,12 @@ export const fieldTags = [
   { id: 'pubmed-cois-recognised', db: 'pubmed', query: 'stent[cois]', expect: { clean: true }, source: PUBMED_GUIDE, probe: recognised('pubmed', 'stent[cois]', 'Conflict of Interest') },
   { id: 'pubmed-mh-noexp-recognised', db: 'pubmed', query: 'stents[mh:noexp]', expect: { clean: true }, source: PUBMED_GUIDE, probe: recognised('pubmed', 'stents[mh:noexp]', 'MeSH Terms:noexp') },
 
+  // Official long names, as PubMed writes them in Advanced Search
+  { id: 'pubmed-date-publication-recognised', db: 'pubmed', query: 'stent AND ("2015"[Date - Publication] : "2020"[Date - Publication])', expect: { clean: true }, source: PUBMED_GUIDE, probe: recognised('pubmed', '"2015"[Date - Publication] : "2020"[Date - Publication]', '[Date - Publication]') },
+  { id: 'pubmed-author-first-recognised', db: 'pubmed', query: 'smith j[Author - First]', expect: { clean: true }, source: PUBMED_GUIDE, probe: recognised('pubmed', 'smith j[Author - First]', '[Author - First]') },
+  { id: 'pmc-date-publication-recognised', db: 'pmc', query: '"2015"[Date - Publication]', expect: { clean: true }, source: PMC_GUIDE, probe: recognised('pmc', '"2015"[Date - Publication]', '[Date - Publication]') },
+  { id: 'pubmed-text-words-ignored', db: 'pubmed', query: 'stent[Text Words]', expect: { rule: 'UNKNOWN_FIELD_TAG' }, source: PUBMED_GUIDE, probe: ignored('pubmed', 'stent[Text Words]') },
+
   // PMC: different tag set, same silent fallback
   { id: 'pmc-body-recognised', db: 'pmc', query: 'stent[body]', expect: { clean: true }, source: PMC_GUIDE, probe: recognised('pmc', 'stent[body]', 'Body - All Words') },
   { id: 'pmc-meth-recognised', db: 'pmc', query: 'stent[meth]', expect: { clean: true }, source: PMC_GUIDE, probe: recognised('pmc', 'stent[meth]', 'Methods') },

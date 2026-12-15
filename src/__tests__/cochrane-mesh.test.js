@@ -251,6 +251,11 @@ describe('PubMed-style MeSH in Cochrane keeps erroring, with a Cochrane suggesti
     expect(v.suggestion).toContain('[mh ^"stents"]');
   });
 
+  it('suggestion keeps every word of an unquoted multi-word heading', () => {
+    const [v] = validate('stent AND hip arthroplasty[mh]', ['cochrane']).violations;
+    expect(v.suggestion).toContain('[mh "hip arthroplasty"]');
+  });
+
   it('suggestion survives merging when Cochrane is not the first database', () => {
     const r = validate('"Stents"[mh]', ['europe-pmc', 'cochrane']);
     const v = r.violations.find((x) => x.rule === 'BRACKET_FIELD_TAG_NOT_SUPPORTED');

@@ -68,6 +68,17 @@ export async function ncbi(db, term) {
   };
 }
 
+/** Every field name and code NCBI publishes for a database, lowercased (einfo). */
+export async function ncbiFieldNames(db) {
+  const { json } = await getJson(
+    'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/einfo.fcgi',
+    { db, retmode: 'json' },
+  );
+  const fields = json?.einforesult?.dbinfo?.[0]?.fieldlist;
+  if (!fields?.length) throw new Error(`einfo returned no fields for ${db}`);
+  return [...new Set(fields.flatMap((f) => [f.name, f.fullname]).map((n) => n.toLowerCase().trim()))];
+}
+
 /** True when NCBI ignored the tag and fell back to an All Fields search. */
 export function ncbiFellBackToAllFields(result) {
   return /\[All Fields\]/.test(result.translation);

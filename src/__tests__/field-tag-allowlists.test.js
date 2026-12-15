@@ -45,6 +45,21 @@ describe('PubMed allow-list', () => {
     expect(tokens[1]).toMatchObject({ value: '[Title/Abstract]', start: 5, end: 21 });
   });
 
+  it.each([
+    '("2015"[Date - Publication] : "2020"[Date - Publication])',
+    'smith j[Author - First] AND "heart valve"[MeSH Terms]',
+    '"2024/01/01"[Date - Create] : "3000"[Date - Create]',
+    'stent AND "nih"[Grants and Funding]',
+  ])('accepts the official names PubMed itself writes: %s', (q) => {
+    expect(rules(q, ['pubmed', 'pmc'])).toEqual([]);
+  });
+
+  it('still rejects long names NCBI ignores', () => {
+    expect(rules('stent[Text Words]', ['pubmed'])).toContain('UNKNOWN_FIELD_TAG');
+    expect(rules('review[Publication Type]', ['pmc'])).toContain('UNKNOWN_FIELD_TAG');
+    expect(rules('2020[Date - Completion]', ['pmc'])).toContain('UNKNOWN_FIELD_TAG');
+  });
+
   it('points at the exact tag position', () => {
     const v = find('heart AND stent[xyz]', ['pubmed'], 'UNKNOWN_FIELD_TAG');
     expect([v.start, v.end]).toEqual([15, 20]);
